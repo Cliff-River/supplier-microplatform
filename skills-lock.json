@@ -1,6 +1,20 @@
 {
   "version": 2,
   "skills": {
+    "nextjs-vitest-setup": {
+      "source": "Cliff-River/skills",
+      "commit": "db8d5d4401540e1b0143c9650f6c4f427a9883a8",
+      "sourceType": "github",
+      "skillPath": "skills/nextjs-vitest-setup/SKILL.md",
+      "computedHash": "67227e1bae4b247c07fff585b9706e350f296294133a5f21a7d862a8dcf97444"
+    },
+    "playwright-e2e-setup": {
+      "source": "Cliff-River/skills",
+      "commit": "db8d5d4401540e1b0143c9650f6c4f427a9883a8",
+      "sourceType": "github",
+      "skillPath": "skills/playwright-e2e-setup/SKILL.md",
+      "computedHash": "308067b62fa6779bdbb8702ca9c2b8092ef2a0a878e864c51f7c6a6a650b700d"
+    },
     "prisma-cli": {
       "source": "prisma/skills",
       "commit": "b4bebffd0d0c3499c3d342f69380886a28e28880",
