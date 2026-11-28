@@ -1,6 +1,6 @@
 # API 说明
 
-> 对应需求：[API 设计](../requirements.md#6-api-设计)。
+> 对应需求：[API 设计](./spec-v1.6.md#6-api-设计)。
 > 基础路径：`/api`；开发环境前端通过 Next rewrite 同源代理到 `http://localhost:3100`。
 
 ## 1. 通用规范

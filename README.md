@@ -2,7 +2,7 @@
 
 面向内部采购/业务人员与外部供应商的询价协作平台，覆盖「供应商档案 → 询价 → 报价 → 选标 → 下单 → 合同往来 → 验收 → 发票/请款」链路，替代分散的邮件与线下表格。
 
-- 需求与验收口径：[requirements.md](./requirements.md)（v1.6，单一事实来源）
+- 需求与设计开发方案：[docs/spec-v1.6.md](./docs/spec-v1.6.md)（v1.6，历史归档稿）
 - 工程文档索引：[docs/README.md](./docs/README.md)
 - 架构 / 数据模型 / API / 页面：[docs/architecture.md](./docs/architecture.md)、[docs/data-model.md](./docs/data-model.md)、[docs/api.md](./docs/api.md)、[docs/pages.md](./docs/pages.md)
 - 架构决策：[docs/adr/](./docs/adr/)
@@ -33,8 +33,8 @@ flowchart LR
 supplier-microplatform/
 ├── dev-containers/
 │   └── docker-compose.yml      # 本地 PostgreSQL 16 + Mailpit
-├── requirements.md             # 需求与设计开发方案（v1.6）
 ├── docs/                       # 工程文档与 ADR
+│   └── spec-v1.6.md            # 需求与设计开发方案（v1.6，历史归档稿）
 ├── supplier-microplatform-nestjs/
 │   ├── prisma/                 # schema、migrations、seed
 │   ├── scripts/                # ensure-database 等

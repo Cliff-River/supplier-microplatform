@@ -1,6 +1,6 @@
 # 数据模型
 
-> 对应需求：[数据模型设计](../requirements.md#5-数据模型设计)、[ADR-002](./adr/0002-prisma-relation-mode.md)。
+> 对应需求：[数据模型设计](./spec-v1.6.md#5-数据模型设计)、[ADR-002](./adr/0002-prisma-relation-mode.md)。
 > Schema 单一事实来源：`supplier-microplatform-nestjs/prisma/schema.prisma`。
 
 ## 1. 设计原则

@@ -1,9 +1,10 @@
 # 文档索引
 
-本目录是 MVP 开发完成后从 `requirements.md` 拆分出的工程文档。需求与验收口径仍以根目录 [requirements.md](../requirements.md) 为单一事实来源，本目录负责实现层面的说明与索引。
+本目录是 MVP 开发完成后从需求文档拆分出的工程文档。需求与验收口径以根目录 `requirements.md` 为单一事实来源（v1.6 归档稿见 [spec-v1.6.md](./spec-v1.6.md)），本目录负责实现层面的说明与索引。
 
 | 文档 | 内容 |
 | --- | --- |
+| [spec-v1.6.md](./spec-v1.6.md) | 需求与设计开发方案 v1.6（历史归档稿，供追溯原始需求与设计依据） |
 | [architecture.md](./architecture.md) | 总体架构、请求链路、模块边界、认证与权限、存储与邮件、状态机概览 |
 | [data-model.md](./data-model.md) | 数据表、枚举、关系与一致性规则、迁移与种子 |
 | [api.md](./api.md) | 接口清单、通用规范、响应包络、错误码、文件访问 |
