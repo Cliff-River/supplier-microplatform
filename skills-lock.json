@@ -57,19 +57,12 @@
       "skillPath": "skills/next-dev-loop/SKILL.md",
       "computedHash": "b017504d5638aed70c9f9be8d2d5719de929144217beccef6a436a1a4df6f604"
     },
-    "nextjs-vitest-setup": {
+    "nextjs-testing-setup": {
       "source": "Cliff-River/skills",
-      "commit": "db8d5d4401540e1b0143c9650f6c4f427a9883a8",
+      "commit": "4494870cf475cc612c79c373bb305fe7d5ed9cfc",
       "sourceType": "github",
-      "skillPath": "skills/nextjs-vitest-setup/SKILL.md",
-      "computedHash": "67227e1bae4b247c07fff585b9706e350f296294133a5f21a7d862a8dcf97444"
-    },
-    "playwright-e2e-setup": {
-      "source": "Cliff-River/skills",
-      "commit": "db8d5d4401540e1b0143c9650f6c4f427a9883a8",
-      "sourceType": "github",
-      "skillPath": "skills/playwright-e2e-setup/SKILL.md",
-      "computedHash": "308067b62fa6779bdbb8702ca9c2b8092ef2a0a878e864c51f7c6a6a650b700d"
+      "skillPath": "skills/nextjs-testing-setup/SKILL.md",
+      "computedHash": "af46a5371121c0709ed3355f112e4a4aae38109b33872f1e278a319545f2973f"
     },
     "prisma-cli": {
       "source": "prisma/skills",
