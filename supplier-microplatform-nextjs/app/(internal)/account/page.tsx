@@ -13,6 +13,7 @@ import {
   secondaryButtonClass,
 } from "@/components/ui/form";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import { sessionQueryKey } from "@/lib/use-session";
 
 interface MeResponse {
   id: string;
@@ -45,6 +46,10 @@ export default function AccountPage() {
     });
   }, [meQuery.data]);
 
+  useEffect(() => {
+    if (saveError) document.getElementById("account-save-error")?.focus();
+  }, [saveError]);
+
   const saveMutation = useMutation({
     mutationFn: () =>
       apiFetch<MeResponse>("/me", {
@@ -58,7 +63,7 @@ export default function AccountPage() {
       setSaveError(null);
       setNotice("个人资料已更新");
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      queryClient.invalidateQueries({ queryKey: ["internal-session"] });
+      queryClient.invalidateQueries({ queryKey: sessionQueryKey("internal") });
     },
     onError: (error) => setSaveError(errorMessage(error)),
   });
@@ -126,6 +131,7 @@ export default function AccountPage() {
                 id="me-username"
                 className={`${inputClass} mt-1`}
                 value={me.username}
+                spellCheck={false}
                 disabled
               />
             </div>
@@ -137,11 +143,21 @@ export default function AccountPage() {
                 id="me-email"
                 className={`${inputClass} mt-1`}
                 value={me.email}
+                spellCheck={false}
                 disabled
               />
             </div>
           </div>
-          {saveError ? <p className={errorClass}>{saveError}</p> : null}
+          {saveError ? (
+            <p
+              id="account-save-error"
+              className={`${errorClass} outline-none`}
+              role="alert"
+              tabIndex={-1}
+            >
+              {saveError}
+            </p>
+          ) : null}
           <div className="flex justify-end">
             <button
               type="button"
@@ -168,7 +184,7 @@ export default function AccountPage() {
           <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
             <h3 className="text-sm font-semibold text-slate-900">账号安全</h3>
             <p className="text-xs text-slate-500">
-              建议定期修改密码，密码至少 8 位。
+              建议定期修改密码，密码须为 12 至 256 个字符。
             </p>
             <Link href="/change-password" className={secondaryButtonClass}>
               修改密码

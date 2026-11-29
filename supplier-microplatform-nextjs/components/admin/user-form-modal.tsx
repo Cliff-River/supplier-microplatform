@@ -76,6 +76,10 @@ export function UserFormModal({
     });
   }, [initial, open, reset]);
 
+  useEffect(() => {
+    if (serverError) document.getElementById("user-form-server-error")?.focus();
+  }, [serverError]);
+
   const isCreate = mode === "create";
 
   return (
@@ -124,8 +128,19 @@ export function UserFormModal({
           <label className={labelClass} htmlFor="user-name">
             姓名 <span className="text-red-500">*</span>
           </label>
-          <input id="user-name" className={`${inputClass} mt-1`} {...register("name")} />
-          {errors.name ? <p className={errorClass}>{errors.name.message}</p> : null}
+          <input
+            id="user-name"
+            data-autofocus
+            className={`${inputClass} mt-1`}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? "user-name-error" : undefined}
+            {...register("name")}
+          />
+          {errors.name ? (
+            <p id="user-name-error" role="alert" className={errorClass}>
+              {errors.name.message}
+            </p>
+          ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -137,10 +152,15 @@ export function UserFormModal({
               id="user-username"
               className={`${inputClass} mt-1`}
               disabled={!isCreate}
+              spellCheck={false}
+              aria-invalid={Boolean(errors.username)}
+              aria-describedby={errors.username ? "user-username-error" : undefined}
               {...register("username")}
             />
             {errors.username ? (
-              <p className={errorClass}>{errors.username.message}</p>
+              <p id="user-username-error" role="alert" className={errorClass}>
+                {errors.username.message}
+              </p>
             ) : null}
           </div>
           <div>
@@ -152,10 +172,15 @@ export function UserFormModal({
               type="email"
               className={`${inputClass} mt-1`}
               disabled={!isCreate}
+              spellCheck={false}
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? "user-email-error" : undefined}
               {...register("email")}
             />
             {errors.email ? (
-              <p className={errorClass}>{errors.email.message}</p>
+              <p id="user-email-error" role="alert" className={errorClass}>
+                {errors.email.message}
+              </p>
             ) : null}
           </div>
         </div>
@@ -168,10 +193,14 @@ export function UserFormModal({
             <input
               id="user-phone"
               className={`${inputClass} mt-1`}
+              aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? "user-phone-error" : undefined}
               {...register("phone")}
             />
             {errors.phone ? (
-              <p className={errorClass}>{errors.phone.message}</p>
+              <p id="user-phone-error" role="alert" className={errorClass}>
+                {errors.phone.message}
+              </p>
             ) : null}
           </div>
           <div>
@@ -190,7 +219,12 @@ export function UserFormModal({
         </div>
 
         {serverError ? (
-          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
+          <p
+            id="user-form-server-error"
+            role="alert"
+            tabIndex={-1}
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 outline-none"
+          >
             {serverError}
           </p>
         ) : null}

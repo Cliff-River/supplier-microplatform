@@ -27,6 +27,12 @@ cd supplier-microplatform-nextjs && pnpm lint && pnpm exec vitest run && pnpm bu
 - 不提交 `.env`、`storage/uploads`、`node_modules`、`.next`、`dist`。
 - 涉及数据库结构变更时，同时提交迁移文件并说明本地应用方式。
 
+## 前端与可访问性
+
+- HeroUI 组件属性以项目安装版本的类型定义为准，不套用其他大版本示例。
+- 弹窗统一走 `components/ui/modal.tsx` 的调用 API；内部实现可自研或包装 HeroUI，但必须支持焦点陷阱、焦点还原、键盘操作与读屏语义。
+- 销毁性操作使用统一 `ConfirmDialog`；可访问性要求优先于视觉实现选择。
+
 ## 文档维护
 
 - 修改接口、表结构、页面路由时，同步更新 `docs/api.md`、`docs/data-model.md`、`docs/pages.md`。

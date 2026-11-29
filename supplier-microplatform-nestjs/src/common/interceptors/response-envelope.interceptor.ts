@@ -4,7 +4,6 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
-import type { Response } from 'express';
 import { map, type Observable } from 'rxjs';
 import { StreamableFile } from '@nestjs/common';
 
@@ -22,7 +21,6 @@ export class ResponseEnvelopeInterceptor<T>
     context: ExecutionContext,
     next: CallHandler<T>,
   ): Observable<ApiResponse<T> | StreamableFile> {
-    const response = context.switchToHttp().getResponse<Response>();
     return next.handle().pipe(
       map((data) => {
         if (data instanceof StreamableFile) {
@@ -47,7 +45,6 @@ export class ResponseEnvelopeInterceptor<T>
           };
           return { success: true, data: paginated.data, meta: paginated.meta };
         }
-        response.setHeader('X-Content-Type-Options', 'nosniff');
         return { success: true, data };
       }),
     );

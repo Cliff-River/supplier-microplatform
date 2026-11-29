@@ -10,6 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../../common/audit/audit.service.js';
@@ -40,7 +41,7 @@ const auditQuerySchema = z.object({
 
 const mailLogQuerySchema = z.object({
   keyword: z.string().trim().max(100).optional(),
-  status: z.enum(['PENDING', 'SENT', 'FAILED']).optional(),
+  status: z.enum(['PENDING', 'PROCESSING', 'SENT', 'FAILED']).optional(),
   templateKey: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
@@ -171,6 +172,7 @@ export class AdminController {
           status: true,
           attempts: true,
           error: true,
+          nextAttemptAt: true,
           relatedType: true,
           relatedId: true,
           createdAt: true,
@@ -245,6 +247,10 @@ export class AdminController {
     }
 
     if (Object.keys(entries).length > 0) {
+      const current = await this.settings.getAll();
+      const beforeData = Object.fromEntries(
+        Object.keys(entries).map((key) => [key, current[key] ?? '']),
+      );
       await this.settings.setMany(entries);
       await this.audit.record({
         action: 'settings.updated',
@@ -253,6 +259,7 @@ export class AdminController {
         summary: '更新平台系统设置',
         actor: user,
         request,
+        beforeData,
         afterData: entries,
       });
     }
@@ -261,22 +268,20 @@ export class AdminController {
   }
 
   @Post('mail/test')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async sendTestMail(
     @Body({ schema: mailTestSchema }) body: z.infer<typeof mailTestSchema>,
     @CurrentUser() user: InternalAuthUser,
     @Req() request: Request,
   ) {
-    const platform = await this.settings.getPlatformInfo();
-    const subject = `【测试】${platform.name} 邮件配置验证`;
-    const html = `<div style="font-family:system-ui,sans-serif;line-height:1.7"><h2>${platform.name} 邮件测试</h2><p>这是一封来自系统设置的测试邮件，收到说明 SMTP 配置可用。</p><p>发送时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</p></div>`;
-    const text = `${platform.name} 邮件测试：SMTP 配置可用。`;
-
     const log = await this.mail.send({
       templateKey: 'mail.test',
       to: [body.to],
-      subject,
-      html,
-      text,
+      params: {
+        sentAt: new Date().toLocaleString('zh-CN', {
+          timeZone: 'Asia/Shanghai',
+        }),
+      },
       relatedType: 'system_setting',
     });
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusChip, projectStatusMeta } from "@/components/ui/status-chip";
 import {
@@ -12,8 +12,9 @@ import {
   secondaryButtonClass,
   smallButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
+import { pageFromParams, useUrlParams } from "@/lib/use-url-params";
 
 interface ProjectRow {
   id: string;
@@ -34,12 +35,14 @@ interface DirectoryUser {
   role: string;
 }
 
-const emptyFilters = { keyword: "", status: "", ownerId: "" };
-
-export default function ProjectsPage() {
-  const queryClient = useQueryClient();
-  const [filters, setFilters] = useState(emptyFilters);
-  const [page, setPage] = useState(1);
+function ProjectsContent() {
+  const { searchParams, updateParams } = useUrlParams();
+  const filters = {
+    keyword: searchParams.get("keyword") ?? "",
+    status: searchParams.get("status") ?? "",
+    ownerId: searchParams.get("ownerId") ?? "",
+  };
+  const page = pageFromParams(searchParams);
 
   const usersQuery = useQuery({
     queryKey: ["internal-users"],
@@ -53,14 +56,12 @@ export default function ProjectsPage() {
       if (filters.keyword) params.set("keyword", filters.keyword);
       if (filters.status) params.set("status", filters.status);
       if (filters.ownerId) params.set("ownerId", filters.ownerId);
-      return apiFetch<ListResult<ProjectRow>>(`/projects?${params}`);
+      return apiList<ProjectRow>(`/projects?${params}`);
     },
   });
 
   const rows = listQuery.data?.items ?? [];
-  const meta = listQuery.data?.meta as
-    | { page: number; pageSize: number; total: number }
-    | undefined;
+  const meta = listQuery.data?.meta;
   const totalPages = meta ? Math.max(1, Math.ceil(meta.total / meta.pageSize)) : 1;
 
   return (
@@ -87,7 +88,7 @@ export default function ProjectsPage() {
               placeholder="项目名称 / 编号 / 客户"
               value={filters.keyword}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, keyword: event.target.value }))
+                updateParams({ keyword: event.target.value, page: null })
               }
             />
           </div>
@@ -100,7 +101,7 @@ export default function ProjectsPage() {
               className={`${inputClass} mt-1`}
               value={filters.status}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, status: event.target.value }))
+                updateParams({ status: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -117,7 +118,7 @@ export default function ProjectsPage() {
               className={`${inputClass} mt-1`}
               value={filters.ownerId}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, ownerId: event.target.value }))
+                updateParams({ ownerId: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -131,21 +132,10 @@ export default function ProjectsPage() {
           <div className="flex items-end gap-2">
             <button
               type="button"
-              className={primaryButtonClass}
-              onClick={() => {
-                setPage(1);
-                queryClient.invalidateQueries({ queryKey: ["projects"] });
-              }}
-            >
-              筛选
-            </button>
-            <button
-              type="button"
               className={secondaryButtonClass}
-              onClick={() => {
-                setFilters(emptyFilters);
-                setPage(1);
-              }}
+              onClick={() =>
+                updateParams({ keyword: null, status: null, ownerId: null, page: null })
+              }
             >
               重置
             </button>
@@ -187,17 +177,20 @@ export default function ProjectsPage() {
                     const status = projectStatusMeta[row.status];
                     return (
                       <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3">
+                        <td className="max-w-64 px-4 py-3">
                           <Link
                             href={`/projects/${row.id}`}
-                            className="font-medium text-slate-800 hover:text-blue-600"
+                            className="block truncate font-medium text-slate-800 hover:text-blue-600"
+                            title={row.name}
                           >
                             {row.name}
                           </Link>
-                          <p className="text-xs text-slate-400">{row.code}</p>
+                          <p className="truncate text-xs text-slate-400">{row.code}</p>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {row.customerName ?? "-"}
+                        <td className="max-w-48 px-4 py-3 text-slate-600">
+                          <p className="truncate" title={row.customerName ?? undefined}>
+                            {row.customerName ?? "-"}
+                          </p>
                         </td>
                         <td className="px-4 py-3 tabular-nums text-slate-600">
                           {row.inquiryCount}
@@ -235,14 +228,21 @@ export default function ProjectsPage() {
                     href={`/projects/${row.id}`}
                     className="block space-y-2 px-4 py-4"
                   >
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-slate-900">{row.name}</p>
-                      <StatusChip tone={status.tone}>{status.label}</StatusChip>
+                    <div className="flex items-center justify-between gap-3">
+                      <p
+                        className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900"
+                        title={row.name}
+                      >
+                        {row.name}
+                      </p>
+                      <span className="shrink-0">
+                        <StatusChip tone={status.tone}>{status.label}</StatusChip>
+                      </span>
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="truncate text-xs text-slate-500">
                       {row.code} · {row.customerName ?? "未填写客户"}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs tabular-nums text-slate-500">
                       询价项 {row.inquiryCount} · 负责人 {row.ownerName ?? "-"} ·
                       更新 {formatDateTime(row.updatedAt)}
                     </p>
@@ -263,7 +263,7 @@ export default function ProjectsPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page <= 1}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                onClick={() => updateParams({ page: Math.max(1, page - 1) })}
               >
                 上一页
               </button>
@@ -271,7 +271,7 @@ export default function ProjectsPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page >= totalPages}
-                onClick={() => setPage((prev) => prev + 1)}
+                onClick={() => updateParams({ page: page + 1 })}
               >
                 下一页
               </button>
@@ -280,5 +280,13 @@ export default function ProjectsPage() {
         ) : null}
       </section>
     </div>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-400">加载中…</p>}>
+      <ProjectsContent />
+    </Suspense>
   );
 }

@@ -211,7 +211,7 @@ export class UsersController {
     if (!target || target.deletedAt) {
       throw AppException.notFound('用户不存在');
     }
-    await this.accounts.requestInternalReset(target.email);
+    await this.accounts.requestInternalReset(target.email, target.id);
     await this.audit.record({
       action: 'internal_user.reset_password',
       targetType: 'internal_user',

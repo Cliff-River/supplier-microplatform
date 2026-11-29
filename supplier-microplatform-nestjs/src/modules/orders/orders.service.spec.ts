@@ -26,10 +26,17 @@ function service(status: string, overrides: Record<string, unknown> = {}) {
     orderId: 'o1',
     invoiceNo: 'INV-1',
   }));
+  const acceptanceCreate = vi.fn(async () => ({ id: 'a1' }));
+  const acceptanceUpdate = vi.fn(async () => ({}));
   const tx = {
     contractFile: { createMany: vi.fn(async () => ({ count: 1 })) },
     contract: { update: vi.fn(async () => ({})) },
     order: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    invoice: { create: createInvoice },
+    acceptanceCertificate: {
+      create: acceptanceCreate,
+      update: acceptanceUpdate,
+    },
   };
   const prisma = {
     order: {
@@ -74,8 +81,8 @@ function service(status: string, overrides: Record<string, unknown> = {}) {
     attachment: { findMany: vi.fn(async () => []) },
     invoice: { create: createInvoice },
     acceptanceCertificate: {
-      create: vi.fn(async () => ({ id: 'a1' })),
-      update: vi.fn(async () => ({})),
+      create: acceptanceCreate,
+      update: acceptanceUpdate,
     },
     contractFile: { createMany: vi.fn(async () => ({ count: 1 })) },
     contract: { update: vi.fn(async () => ({})) },
@@ -101,7 +108,7 @@ function service(status: string, overrides: Record<string, unknown> = {}) {
     } as never,
     storage as never,
   );
-  return { orders, createInvoice, prisma, audit, mail, storage };
+  return { orders, createInvoice, prisma, audit, mail, storage, tx };
 }
 
 async function expectInvalidState(promise: Promise<unknown>): Promise<void> {
@@ -227,7 +234,7 @@ describe('OrdersService 列表与状态流转', () => {
   });
 
   it('回传合同绑定附件并更新状态', async () => {
-    const { orders, prisma, storage } = service('IN_PROGRESS');
+    const { orders, prisma, storage, tx } = service('IN_PROGRESS');
     await orders.returnContract(
       'o1',
       { attachmentIds: ['att1'], note: '修订' },
@@ -239,6 +246,7 @@ describe('OrdersService 列表与状态流转', () => {
       'c1',
       'CONTRACT_FILE',
       { type: 'INTERNAL', id: 'u1' },
+      tx,
     );
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
@@ -269,7 +277,7 @@ describe('OrdersService 列表与状态流转', () => {
   });
 
   it('签署验收单绑定签署文件', async () => {
-    const { orders, prisma, storage } = service('IN_PROGRESS');
+    const { orders, prisma, storage, tx } = service('IN_PROGRESS');
     await orders.signAcceptance('o1', { signedFileId: 'signed1' }, admin);
     expect(storage.bind).toHaveBeenCalledWith(
       ['signed1'],
@@ -277,6 +285,7 @@ describe('OrdersService 列表与状态流转', () => {
       'o1',
       'SIGNED_ACCEPTANCE',
       { type: 'INTERNAL', id: 'u1' },
+      tx,
     );
     expect(prisma.acceptanceCertificate.update).toHaveBeenCalledWith({
       where: { id: 'a1' },
@@ -305,7 +314,7 @@ describe('OrdersService 列表与状态流转', () => {
   });
 
   it('供应商提交合同成功', async () => {
-    const { orders, storage, audit } = service('IN_PROGRESS', {
+    const { orders, storage, audit, tx } = service('IN_PROGRESS', {
       contract: { id: 'c1', status: 'PENDING_SUBMISSION' },
     });
     await orders.supplierSubmitContract(
@@ -319,6 +328,7 @@ describe('OrdersService 列表与状态流转', () => {
       'c1',
       'CONTRACT_FILE',
       { type: 'SUPPLIER', id: 's1' },
+      tx,
     );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'contract.submitted' }),
@@ -355,7 +365,7 @@ describe('OrdersService 列表与状态流转', () => {
   });
 
   it('提交发票时绑定发票与付款申请附件', async () => {
-    const { orders, storage } = service('IN_PROGRESS');
+    const { orders, storage, tx } = service('IN_PROGRESS');
     await orders.supplierSubmitInvoice(
       'o1',
       {
@@ -372,6 +382,7 @@ describe('OrdersService 列表与状态流转', () => {
       'inv1',
       'INVOICE_FILE',
       { type: 'SUPPLIER', id: 's1' },
+      tx,
     );
     expect(storage.bind).toHaveBeenCalledWith(
       ['f2'],
@@ -379,6 +390,7 @@ describe('OrdersService 列表与状态流转', () => {
       'inv1',
       'PAYMENT_REQUEST',
       { type: 'SUPPLIER', id: 's1' },
+      tx,
     );
   });
 

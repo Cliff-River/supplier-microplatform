@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusChip, supplierStatusMeta } from "@/components/ui/status-chip";
 import {
@@ -13,6 +13,7 @@ import {
   secondaryButtonClass,
 } from "@/components/ui/form";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import { sessionQueryKey } from "@/lib/use-session";
 
 interface SupplierMeResponse {
   user: {
@@ -64,6 +65,10 @@ function AccountView({ data }: { data: SupplierMeResponse }) {
     title: data.user.title ?? "",
   });
 
+  useEffect(() => {
+    if (saveError) document.getElementById("supplier-account-save-error")?.focus();
+  }, [saveError]);
+
   const saveMutation = useMutation({
     mutationFn: () =>
       apiFetch<SupplierMeResponse["user"]>("/supplier/me", {
@@ -78,7 +83,7 @@ function AccountView({ data }: { data: SupplierMeResponse }) {
       setSaveError(null);
       setNotice("个人资料已更新");
       queryClient.invalidateQueries({ queryKey: ["supplier-me"] });
-      queryClient.invalidateQueries({ queryKey: ["supplier-session"] });
+      queryClient.invalidateQueries({ queryKey: sessionQueryKey("supplier") });
     },
     onError: (error) => setSaveError(errorMessage(error)),
   });
@@ -147,6 +152,7 @@ function AccountView({ data }: { data: SupplierMeResponse }) {
                 id="supplier-account-username"
                 className={`${inputClass} mt-1`}
                 value={user.username}
+                spellCheck={false}
                 disabled
               />
             </div>
@@ -158,11 +164,21 @@ function AccountView({ data }: { data: SupplierMeResponse }) {
                 id="supplier-account-email"
                 className={`${inputClass} mt-1`}
                 value={user.email}
+                spellCheck={false}
                 disabled
               />
             </div>
           </div>
-          {saveError ? <p className={errorClass}>{saveError}</p> : null}
+          {saveError ? (
+            <p
+              id="supplier-account-save-error"
+              className={`${errorClass} outline-none`}
+              role="alert"
+              tabIndex={-1}
+            >
+              {saveError}
+            </p>
+          ) : null}
           <div className="flex justify-end">
             <button
               type="button"
@@ -191,7 +207,7 @@ function AccountView({ data }: { data: SupplierMeResponse }) {
           <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
             <h3 className="text-sm font-semibold text-slate-900">账号安全</h3>
             <p className="text-xs text-slate-500">
-              建议定期修改密码，密码至少 8 位。
+              建议定期修改密码，密码须为 12 至 256 个字符。
             </p>
             <Link
               href="/supplier/change-password"

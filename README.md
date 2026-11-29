@@ -77,7 +77,7 @@ pnpm db:seed               # 初始化管理员与基础设置
 pnpm start:dev             # http://localhost:3100
 ```
 
-默认管理员：`admin` / `Admin12345`（可用 `SEED_ADMIN_*` 覆盖）。
+默认管理员：`admin` / `Admin12345678`（可用 `SEED_ADMIN_*` 覆盖，密码至少 12 位）。
 
 ### 3. 启动前端
 
@@ -104,7 +104,7 @@ pnpm dev                   # http://localhost:3000
 # 后端
 cd supplier-microplatform-nestjs
 pnpm lint
-pnpm test          # vitest run
+pnpm test          # 单元测试 + 数据库 E2E（需先启动 PostgreSQL 并应用迁移）
 pnpm build
 
 # 前端
@@ -143,7 +143,7 @@ pnpm db:deploy
 
 **登录/找回密码返回 429**
 
-认证接口有 60 秒 10 次的进程内限流，稍后重试即可。
+认证接口有 60 秒 10 次的数据库限流，按真实客户端 IP 与路径计数，重启与多实例后仍生效；稍后重试即可。
 
 **邮件没有收到**
 

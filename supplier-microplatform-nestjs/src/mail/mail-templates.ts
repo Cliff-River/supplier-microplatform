@@ -365,6 +365,21 @@ export function renderAcceptanceSigned(
   };
 }
 
+export function renderMailTest(
+  brand: MailBrand,
+  data: { sentAt: string },
+): { html: string; text: string; subject: string } {
+  return {
+    subject: `【测试】${brand.appName} 邮件配置验证`,
+    ...renderLayout({
+      brand,
+      title: '邮件配置验证',
+      intro: '这是一封来自系统设置的测试邮件，收到说明 SMTP 配置可用。',
+      rows: [['发送时间', data.sentAt]],
+    }),
+  };
+}
+
 export function renderInvoiceSubmitted(
   brand: MailBrand,
   data: ProjectContact & {
@@ -397,4 +412,40 @@ export function renderInvoiceSubmitted(
       contactEmail: data.contactEmail,
     }),
   };
+}
+
+export type MailTemplateParams = Record<string, unknown>;
+
+/** 重试时根据模板键重新渲染，避免持久化完整 HTML。 */
+export function renderMailTemplate(
+  templateKey: string,
+  brand: MailBrand,
+  params: MailTemplateParams,
+): { html: string; text: string; subject: string } {
+  switch (templateKey) {
+    case 'account.created':
+      return renderAccountCreated(brand, params as never);
+    case 'account.reset-password':
+      return renderPasswordReset(brand, params as never);
+    case 'inquiry.opened':
+      return renderInquiryOpened(brand, params as never);
+    case 'quote.submitted':
+      return renderQuoteSubmitted(brand, params as never);
+    case 'order.created':
+      return renderOrderCreated(brand, params as never);
+    case 'contract.submitted':
+      return renderContractSubmitted(brand, params as never);
+    case 'contract.returned':
+      return renderContractReturned(brand, params as never);
+    case 'acceptance.uploaded':
+      return renderAcceptanceUploaded(brand, params as never);
+    case 'acceptance.signed':
+      return renderAcceptanceSigned(brand, params as never);
+    case 'invoice.submitted':
+      return renderInvoiceSubmitted(brand, params as never);
+    case 'mail.test':
+      return renderMailTest(brand, params as never);
+    default:
+      throw new Error(`未知邮件模板: ${templateKey}`);
+  }
 }

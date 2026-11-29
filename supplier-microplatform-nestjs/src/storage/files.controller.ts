@@ -61,7 +61,10 @@ export class FilesController {
     if (!allowed) {
       throw AppException.forbidden('无权访问该附件');
     }
-    return this.storage.createSignedUrl(id, 300);
+    return this.storage.createSignedUrl(id, 300, {
+      userId: user.id,
+      purpose: 'download',
+    });
   }
 
   @Get(':id/download')
@@ -72,7 +75,10 @@ export class FilesController {
     @CurrentUser() user: AuthUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    this.storage.assertSignature(id, Number(expires), signature);
+    this.storage.assertSignature(id, Number(expires), signature, {
+      userId: user.id,
+      purpose: 'download',
+    });
     const allowed = await this.canAccess(id, user);
     if (!allowed) {
       throw new AppException(
@@ -88,6 +94,8 @@ export class FilesController {
       `attachment; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
     );
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Content-Security-Policy', 'sandbox');
     return new StreamableFile(this.storage.streamFor(attachment.storageKey));
   }
 

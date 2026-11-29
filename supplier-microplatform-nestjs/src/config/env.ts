@@ -5,6 +5,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3100),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   APP_URL: z.url().default('http://localhost:3000'),
   INTERNAL_AUTH_SECRET: z.string().min(32),
   SUPPLIER_AUTH_SECRET: z.string().min(32),
@@ -22,7 +23,7 @@ const envSchema = z.object({
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(20),
   SEED_ADMIN_EMAIL: z.email().default('admin@local.test'),
   SEED_ADMIN_USERNAME: z.string().default('admin'),
-  SEED_ADMIN_PASSWORD: z.string().min(8).default('Admin12345'),
+  SEED_ADMIN_PASSWORD: z.string().min(12).default('Admin12345678'),
   TZ: z.string().default('Asia/Shanghai'),
 });
 

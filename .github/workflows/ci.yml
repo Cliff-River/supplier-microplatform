@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: prisma
+          POSTGRES_DB: supplier_microplatform
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:prisma@localhost:5433/supplier_microplatform
+      TRUST_PROXY: "0"
+      APP_URL: http://localhost:3000
+      INTERNAL_AUTH_SECRET: ci-internal-auth-secret-0123456789abcdef
+      SUPPLIER_AUTH_SECRET: ci-supplier-auth-secret-0123456789abcdef
+      FILE_SIGNING_SECRET: ci-file-signing-secret-0123456789abcdef
+      MAIL_HOST: 127.0.0.1
+      MAIL_PORT: "1025"
+      MAIL_SECURE: "false"
+      MAIL_FROM: no-reply@local.test
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: supplier-microplatform-nestjs/pnpm-lock.yaml
+      - working-directory: supplier-microplatform-nestjs
+        run: pnpm install --frozen-lockfile
+      - working-directory: supplier-microplatform-nestjs
+        run: pnpm db:generate && pnpm db:deploy
+      - working-directory: supplier-microplatform-nestjs
+        run: pnpm lint && pnpm test && pnpm build
+      - working-directory: supplier-microplatform-nestjs
+        run: pnpm exec tsx scripts/check-orphans.ts
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: supplier-microplatform-nextjs/pnpm-lock.yaml
+      - working-directory: supplier-microplatform-nextjs
+        run: pnpm install --frozen-lockfile
+      - working-directory: supplier-microplatform-nextjs
+        run: pnpm lint && pnpm exec vitest run && pnpm build

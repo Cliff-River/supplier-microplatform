@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../types/auth-user.js';
 
 export interface AuditInput {
@@ -18,11 +19,14 @@ export interface AuditInput {
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(input: AuditInput): Promise<void> {
+  async record(
+    input: AuditInput,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<void> {
     const actor = input.actor;
     const ip = input.request?.ip;
     const userAgent = input.request?.headers?.['user-agent'];
-    await this.prisma.auditLog.create({
+    await client.auditLog.create({
       data: {
         actorType: actor
           ? actor.kind === 'INTERNAL'

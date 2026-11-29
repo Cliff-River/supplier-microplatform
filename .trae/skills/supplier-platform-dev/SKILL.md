@@ -19,7 +19,7 @@ cd supplier-microplatform-nestjs && pnpm install && pnpm db:deploy && pnpm db:se
 cd supplier-microplatform-nextjs && pnpm install && pnpm dev
 ```
 
-- 管理员：`admin` / `Admin12345`（`SEED_ADMIN_*` 可覆盖）。
+- 管理员：`admin` / `Admin12345678`（`SEED_ADMIN_*` 可覆盖，密码至少 12 位）。
 - 邮件收件箱：http://localhost:8025。
 - 提交前：后端 `pnpm lint && pnpm test && pnpm build`；前端 `pnpm lint && pnpm exec vitest run && pnpm build`。
 

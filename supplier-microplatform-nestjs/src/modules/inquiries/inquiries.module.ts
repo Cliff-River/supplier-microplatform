@@ -6,6 +6,8 @@ import {
 } from './inquiries.controller.js';
 import { InquiriesService } from './inquiries.service.js';
 import { InquirySchedulerService } from './inquiry-scheduler.service.js';
+import { CodeService } from '../../common/utils/codes.js';
+import { DatabaseLockService } from '../../common/locks/database-lock.service.js';
 
 @Module({
   controllers: [
@@ -13,7 +15,7 @@ import { InquirySchedulerService } from './inquiry-scheduler.service.js';
     ProjectInquiriesController,
     SupplierInquiryController,
   ],
-  providers: [InquiriesService, InquirySchedulerService],
+  providers: [InquiriesService, InquirySchedulerService, CodeService, DatabaseLockService],
   exports: [InquiriesService],
 })
 export class InquiriesModule {}

@@ -7,16 +7,14 @@ import type {
   SupplierAuthUser,
 } from '../../common/types/auth-user.js';
 import {
+  CodeService,
   formatShanghaiDateTime,
-  generateDailyCode,
+  isUniqueConstraintError,
+  uniqueConstraintTargets,
 } from '../../common/utils/codes.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
-import {
-  renderInquiryOpened,
-  renderOrderCreated,
-} from '../../mail/mail-templates.js';
 import { StorageService } from '../../storage/storage.service.js';
 
 export interface InquiryInput {
@@ -39,6 +37,7 @@ export class InquiriesService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
+    private readonly codes: CodeService,
   ) {}
 
   private async getProjectOrThrow(projectId: string) {
@@ -81,13 +80,7 @@ export class InquiriesService {
   }
 
   async generateInquiryCode(): Promise<string> {
-    return generateDailyCode('INQ', async (code) => {
-      const exists = await this.prisma.inquiry.findUnique({
-        where: { code },
-        select: { id: true },
-      });
-      return Boolean(exists);
-    });
+    return this.codes.next('INQ');
   }
 
   async createForProject(
@@ -114,8 +107,8 @@ export class InquiriesService {
       }
     }
 
-    const code = await this.generateInquiryCode();
     const inquiry = await this.prisma.$transaction(async (tx) => {
+      const code = await this.codes.next('INQ', tx);
       const created = await tx.inquiry.create({
         data: {
           code,
@@ -137,18 +130,18 @@ export class InquiriesService {
           skipDuplicates: true,
         });
       }
+      if (input.attachmentIds?.length) {
+        await this.storage.bind(
+          input.attachmentIds,
+          'INQUIRY',
+          created.id,
+          'GENERAL',
+          { type: 'INTERNAL', id: user.id },
+          tx,
+        );
+      }
       return created;
     });
-
-    if (input.attachmentIds?.length) {
-      await this.storage.bind(
-        input.attachmentIds,
-        'INQUIRY',
-        inquiry.id,
-        'GENERAL',
-        { type: 'INTERNAL', id: user.id },
-      );
-    }
 
     await this.audit.record({
       action: 'inquiry.created',
@@ -216,17 +209,17 @@ export class InquiriesService {
           });
         }
       }
+      if (input.attachmentIds?.length) {
+        await this.storage.bind(
+          input.attachmentIds,
+          'INQUIRY',
+          id,
+          'GENERAL',
+          { type: 'INTERNAL', id: user.id },
+          tx,
+        );
+      }
     });
-
-    if (input.attachmentIds?.length) {
-      await this.storage.bind(
-        input.attachmentIds,
-        'INQUIRY',
-        id,
-        'GENERAL',
-        { type: 'INTERNAL', id: user.id },
-      );
-    }
 
     await this.audit.record({
       action: 'inquiry.updated',
@@ -515,14 +508,6 @@ export class InquiriesService {
     if (!quote) {
       throw AppException.validation('该供应商尚未提交报价');
     }
-    const orderNo = await generateDailyCode('ORD', async (code) => {
-      const exists = await this.prisma.order.findUnique({
-        where: { orderNo: code },
-        select: { id: true },
-      });
-      return Boolean(exists);
-    });
-
     let order: { id: string; orderNo: string };
     try {
       order = await this.prisma.$transaction(async (tx) => {
@@ -533,6 +518,7 @@ export class InquiriesService {
         if (updated.count !== 1) {
           throw AppException.invalidState('询价项状态已变化，可能已被选标');
         }
+        const orderNo = await this.codes.next('ORD', tx);
         const created = await tx.order.create({
           data: {
             orderNo,
@@ -547,29 +533,42 @@ export class InquiriesService {
           },
         });
         await tx.contract.create({ data: { orderId: created.id } });
+        await this.audit.record(
+          {
+            action: 'inquiry.awarded',
+            targetType: 'inquiry',
+            targetId: id,
+            summary: `选定供应商并生成订单 ${created.orderNo}`,
+            actor: user,
+            request,
+            afterData: {
+              supplierId,
+              orderId: created.id,
+              amount: quote.totalPrice.toString(),
+            },
+          },
+          tx,
+        );
         return created;
       });
     } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        (error as { code?: string }).code === 'P2002'
-      ) {
-        throw AppException.invalidState('该询价项已生成订单，请勿重复选标');
+      if (isUniqueConstraintError(error)) {
+        const targets = uniqueConstraintTargets(error);
+        if (targets.includes('orderNo') || targets.includes('order_no')) {
+          throw AppException.invalidState('订单编号冲突，请重试');
+        }
+        if (
+          targets.includes('inquiryId') ||
+          targets.includes('inquiry_id') ||
+          targets.includes('quoteId') ||
+          targets.includes('quote_id')
+        ) {
+          throw AppException.invalidState('该询价项已生成订单，请勿重复选标');
+        }
+        throw AppException.invalidState('订单唯一字段冲突，请刷新后重试');
       }
       throw error;
     }
-
-    await this.audit.record({
-      action: 'inquiry.awarded',
-      targetType: 'inquiry',
-      targetId: id,
-      summary: `选定供应商并生成订单 ${order.orderNo}`,
-      actor: user,
-      request,
-      afterData: { supplierId, orderId: order.id, amount: quote.totalPrice.toString() },
-    });
 
     await this.sendOrderCreated(order.id).catch((error: unknown) => {
       this.logger.error(
@@ -592,20 +591,29 @@ export class InquiriesService {
       select: { id: true, title: true },
     });
     if (expired.length === 0) return 0;
-    await this.prisma.inquiry.updateMany({
-      where: { id: { in: expired.map((row) => row.id) }, status: 'OPEN' },
-      data: { status: 'CLOSED', closedAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      const closed: typeof expired = [];
+      for (const row of expired) {
+        const result = await tx.inquiry.updateMany({
+          where: { id: row.id, status: 'OPEN', deadline: { lte: new Date() } },
+          data: { status: 'CLOSED', closedAt: new Date() },
+        });
+        if (result.count === 1) closed.push(row);
+      }
+      if (closed.length > 0) {
+        await tx.auditLog.createMany({
+          data: closed.map((row) => ({
+            actorType: 'SYSTEM',
+            actorName: '系统定时任务',
+            action: 'inquiry.auto_closed',
+            targetType: 'inquiry',
+            targetId: row.id,
+            summary: `询价 ${row.title} 到期自动关闭`,
+          })),
+        });
+      }
+      return closed.length;
     });
-    for (const row of expired) {
-      await this.audit.record({
-        action: 'inquiry.auto_closed',
-        targetType: 'inquiry',
-        targetId: row.id,
-        summary: `询价 ${row.title} 到期自动关闭`,
-        actor: { kind: 'SYSTEM', name: '系统定时任务' },
-      });
-    }
-    return expired.length;
   }
 
   private async sendInvites(
@@ -653,9 +661,10 @@ export class InquiriesService {
         continue;
       }
 
-      const rendered = renderInquiryOpened(
-        { appName: platform.name, appUrl: platform.url },
-        {
+      const result = await this.mail.send({
+        templateKey: 'inquiry.opened',
+        to: emails,
+        params: {
           projectName: inquiry.project.name,
           projectCode: inquiry.project.code,
           inquiryTitle: inquiry.title,
@@ -669,28 +678,16 @@ export class InquiriesService {
           contactPhone: inquiry.project.contactPhone ?? undefined,
           contactEmail: inquiry.project.contactEmail,
         },
-      );
-
-      const result = await this.mail.send({
-        templateKey: 'inquiry.opened',
-        to: emails,
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-        relatedType: 'inquiry',
-        relatedId: inquiry.id,
-        attachments: attachments.map((file) => ({
-          filename: file.fileName,
-          path: this.storage.absolutePath(file.storageKey),
-          contentType: file.mimeType,
-        })),
+        relatedType: 'inquiry_supplier',
+        relatedId: target.id,
+        attachmentIds: attachments.map((file) => file.id),
       });
 
-      if (result?.status === 'SENT') {
+      if (result?.status === 'PENDING') {
         sent += 1;
         await this.prisma.inquirySupplier.update({
           where: { id: target.id },
-          data: { mailStatus: 'SENT', mailError: null, sentAt: new Date() },
+          data: { mailStatus: 'PENDING', mailError: null, sentAt: null },
         });
       } else {
         failed += 1;
@@ -698,7 +695,7 @@ export class InquiriesService {
           where: { id: target.id },
           data: {
             mailStatus: 'FAILED',
-            mailError: '邮件发送失败，可在详情页重发',
+            mailError: '没有有效收件邮箱，请检查供应商账号',
           },
         });
       }
@@ -723,9 +720,10 @@ export class InquiriesService {
     });
     if (users.length === 0) return;
 
-    const rendered = renderOrderCreated(
-      { appName: platform.name, appUrl: platform.url },
-      {
+    await this.mail.send({
+      templateKey: 'order.created',
+      to: users.map((row) => row.email),
+      params: {
         orderNo: order.orderNo,
         projectName: order.project.name,
         inquiryTitle: order.inquiry.title,
@@ -737,13 +735,6 @@ export class InquiriesService {
         contactPhone: order.project.contactPhone ?? undefined,
         contactEmail: order.project.contactEmail,
       },
-    );
-    await this.mail.send({
-      templateKey: 'order.created',
-      to: users.map((row) => row.email),
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
       relatedType: 'order',
       relatedId: order.id,
     });

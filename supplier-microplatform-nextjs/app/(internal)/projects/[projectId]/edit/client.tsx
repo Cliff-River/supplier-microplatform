@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   errorClass,
@@ -70,6 +70,13 @@ function EditProjectForm({
     contactPhone: project.contactPhone ?? "",
   });
   const [error, setError] = useState<string | null>(null);
+  const [errorTarget, setErrorTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error && !errorTarget) {
+      document.getElementById("edit-project-error")?.focus();
+    }
+  }, [error, errorTarget]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -85,8 +92,17 @@ function EditProjectForm({
         }),
       }),
     onSuccess: () => router.replace(`/projects/${projectId}`),
-    onError: (submitError) => setError(errorMessage(submitError)),
+    onError: (submitError) => {
+      setErrorTarget(null);
+      setError(errorMessage(submitError));
+    },
   });
+
+  function showError(target: string, message: string) {
+    setErrorTarget(target);
+    setError(message);
+    document.getElementById(target)?.focus();
+  }
 
   return (
     <div className="space-y-6">
@@ -96,9 +112,14 @@ function EditProjectForm({
         onSubmit={(event) => {
           event.preventDefault();
           setError(null);
-          if (!form.name.trim()) return setError("请填写项目名称");
-          if (!form.contactName.trim()) return setError("请填写联系人姓名");
-          if (!form.contactEmail.trim()) return setError("请填写联系人邮箱");
+          setErrorTarget(null);
+          if (!form.name.trim()) return showError("edit-name", "请填写项目名称");
+          if (!form.contactName.trim()) {
+            return showError("edit-contact", "请填写联系人姓名");
+          }
+          if (!form.contactEmail.trim()) {
+            return showError("edit-email", "请填写联系人邮箱");
+          }
           mutation.mutate();
         }}
       >
@@ -113,6 +134,10 @@ function EditProjectForm({
               value={form.name}
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, name: event.target.value }))
+              }
+              aria-invalid={errorTarget === "edit-name"}
+              aria-describedby={
+                errorTarget === "edit-name" ? "edit-project-error" : undefined
               }
               required
             />
@@ -141,6 +166,10 @@ function EditProjectForm({
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, contactName: event.target.value }))
               }
+              aria-invalid={errorTarget === "edit-contact"}
+              aria-describedby={
+                errorTarget === "edit-contact" ? "edit-project-error" : undefined
+              }
               required
             />
           </div>
@@ -155,6 +184,11 @@ function EditProjectForm({
               value={form.contactEmail}
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, contactEmail: event.target.value }))
+              }
+              spellCheck={false}
+              aria-invalid={errorTarget === "edit-email"}
+              aria-describedby={
+                errorTarget === "edit-email" ? "edit-project-error" : undefined
               }
               required
             />
@@ -187,7 +221,16 @@ function EditProjectForm({
           </div>
         </section>
 
-        {error ? <p className={errorClass}>{error}</p> : null}
+        {error ? (
+          <p
+            id="edit-project-error"
+            className={`${errorClass} outline-none`}
+            role="alert"
+            tabIndex={-1}
+          >
+            {error}
+          </p>
+        ) : null}
 
         <div className="flex gap-3">
           <button

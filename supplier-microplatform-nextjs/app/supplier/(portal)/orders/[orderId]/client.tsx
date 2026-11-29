@@ -213,7 +213,7 @@ export function SupplierOrderDetailClient({ orderId }: { orderId: string }) {
           {notice}
         </div>
       ) : null}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? <p className={errorClass} role="alert" tabIndex={-1}>{error}</p> : null}
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
@@ -449,7 +449,7 @@ export function SupplierOrderDetailClient({ orderId }: { orderId: string }) {
                     {formatDateTime(invoice.createdAt)}
                   </p>
                 </div>
-                <p className="mt-1 text-sm text-slate-600">
+                <p className="mt-1 text-sm tabular-nums text-slate-600">
                   {formatMoney(invoice.amount, invoice.currency)}
                 </p>
                 {invoice.note ? (

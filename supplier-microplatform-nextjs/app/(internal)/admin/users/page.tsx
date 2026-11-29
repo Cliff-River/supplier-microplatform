@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   UserFormModal,
   type UserFormValues,
@@ -10,6 +10,7 @@ import {
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusChip, roleMeta } from "@/components/ui/status-chip";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   inputClass,
   labelClass,
@@ -17,8 +18,9 @@ import {
   secondaryButtonClass,
   smallButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
-import { getSession } from "@/lib/auth";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
+import { useSession } from "@/lib/use-session";
+import { pageFromParams, useUrlParams } from "@/lib/use-url-params";
 import { formatDateTime } from "@/lib/format";
 
 interface InternalUserRow {
@@ -43,13 +45,17 @@ interface CreateResult {
   mailStatus: "SENT" | "FAILED" | "SKIPPED";
 }
 
-const emptyFilters = { keyword: "", role: "", status: "" };
-
-export default function AdminUsersPage() {
+function AdminUsersContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState(emptyFilters);
-  const [page, setPage] = useState(1);
+  const { searchParams, updateParams } = useUrlParams();
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const filters = {
+    keyword: searchParams.get("keyword") ?? "",
+    role: searchParams.get("role") ?? "",
+    status: searchParams.get("status") ?? "",
+  };
+  const page = pageFromParams(searchParams);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [editing, setEditing] = useState<InternalUserRow | null>(null);
@@ -57,10 +63,7 @@ export default function AdminUsersPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const sessionQuery = useQuery({
-    queryKey: ["internal-session"],
-    queryFn: () => getSession("internal"),
-  });
+  const sessionQuery = useSession("internal");
 
   useEffect(() => {
     if (sessionQuery.data && sessionQuery.data.user.role !== "ADMIN") {
@@ -75,7 +78,7 @@ export default function AdminUsersPage() {
       if (filters.keyword) params.set("keyword", filters.keyword);
       if (filters.role) params.set("role", filters.role);
       if (filters.status) params.set("status", filters.status);
-      return apiFetch<ListResult<InternalUserRow>>(`/admin/users?${params}`);
+      return apiList<InternalUserRow>(`/admin/users?${params}`);
     },
   });
 
@@ -140,9 +143,7 @@ export default function AdminUsersPage() {
   });
 
   const rows = listQuery.data?.items ?? [];
-  const meta = listQuery.data?.meta as
-    | { page: number; pageSize: number; total: number }
-    | undefined;
+  const meta = listQuery.data?.meta;
   const totalPages = meta ? Math.max(1, Math.ceil(meta.total / meta.pageSize)) : 1;
 
   return (
@@ -191,7 +192,7 @@ export default function AdminUsersPage() {
               placeholder="姓名 / 用户名 / 邮箱"
               value={filters.keyword}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, keyword: event.target.value }))
+                updateParams({ keyword: event.target.value, page: null })
               }
             />
           </div>
@@ -204,7 +205,7 @@ export default function AdminUsersPage() {
               className={`${inputClass} mt-1`}
               value={filters.role}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, role: event.target.value }))
+                updateParams({ role: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -221,7 +222,7 @@ export default function AdminUsersPage() {
               className={`${inputClass} mt-1`}
               value={filters.status}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, status: event.target.value }))
+                updateParams({ status: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -232,21 +233,10 @@ export default function AdminUsersPage() {
           <div className="flex items-end gap-2">
             <button
               type="button"
-              className={primaryButtonClass}
-              onClick={() => {
-                setPage(1);
-                queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-              }}
-            >
-              筛选
-            </button>
-            <button
-              type="button"
               className={secondaryButtonClass}
-              onClick={() => {
-                setFilters(emptyFilters);
-                setPage(1);
-              }}
+              onClick={() =>
+                updateParams({ keyword: null, role: null, status: null, page: null })
+              }
             >
               重置
             </button>
@@ -324,13 +314,13 @@ export default function AdminUsersPage() {
                               type="button"
                               className={smallButtonClass}
                               onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `确认向 ${row.email} 发送重置密码邮件？`,
-                                  )
-                                ) {
-                                  resetMutation.mutate(row.id);
-                                }
+                                void confirm({
+                                  title: "重置密码",
+                                  description: `确认向 ${row.email} 发送重置密码邮件？旧会话将失效。`,
+                                  confirmLabel: "发送重置邮件",
+                                  tone: "primary",
+                                  action: () => resetMutation.mutateAsync(row.id),
+                                });
                               }}
                             >
                               重置密码
@@ -340,18 +330,19 @@ export default function AdminUsersPage() {
                               className={smallButtonClass}
                               onClick={() => {
                                 const next = !row.isActive;
-                                if (
-                                  window.confirm(
-                                    next
-                                      ? `确认启用 ${row.name}？`
-                                      : `确认停用 ${row.name}？停用后该用户将立即退出登录。`,
-                                  )
-                                ) {
-                                  statusMutation.mutate({
-                                    id: row.id,
-                                    isActive: next,
-                                  });
-                                }
+                                void confirm({
+                                  title: next ? "启用账号" : "停用账号",
+                                  description: next
+                                    ? `确认启用 ${row.name}？`
+                                    : `确认停用 ${row.name}？停用后该用户将立即退出登录。`,
+                                  confirmLabel: next ? "启用" : "停用",
+                                  tone: next ? "primary" : "danger",
+                                  action: () =>
+                                    statusMutation.mutateAsync({
+                                      id: row.id,
+                                      isActive: next,
+                                    }),
+                                });
                               }}
                             >
                               {row.isActive ? "停用" : "启用"}
@@ -393,7 +384,15 @@ export default function AdminUsersPage() {
                     <button
                       type="button"
                       className={smallButtonClass}
-                      onClick={() => resetMutation.mutate(row.id)}
+                      onClick={() => {
+                        void confirm({
+                          title: "重置密码",
+                          description: `确认向 ${row.email} 发送重置密码邮件？旧会话将失效。`,
+                          confirmLabel: "发送重置邮件",
+                          tone: "primary",
+                          action: () => resetMutation.mutateAsync(row.id),
+                        });
+                      }}
                     >
                       重置密码
                     </button>
@@ -414,7 +413,7 @@ export default function AdminUsersPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page <= 1}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                onClick={() => updateParams({ page: Math.max(1, page - 1) })}
               >
                 上一页
               </button>
@@ -422,7 +421,7 @@ export default function AdminUsersPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page >= totalPages}
-                onClick={() => setPage((prev) => prev + 1)}
+                onClick={() => updateParams({ page: page + 1 })}
               >
                 下一页
               </button>
@@ -500,6 +499,15 @@ export default function AdminUsersPage() {
           </div>
         ) : null}
       </Modal>
+      {confirmDialog}
     </div>
+  );
+}
+
+export default function AdminUsersPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-400">加载中…</p>}>
+      <AdminUsersContent />
+    </Suspense>
   );
 }

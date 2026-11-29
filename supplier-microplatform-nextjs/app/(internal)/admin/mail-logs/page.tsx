@@ -2,18 +2,18 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
   inputClass,
   labelClass,
-  primaryButtonClass,
   secondaryButtonClass,
   smallButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
-import { getSession } from "@/lib/auth";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
+import { useSession } from "@/lib/use-session";
+import { pageFromParams, useUrlParams } from "@/lib/use-url-params";
 import { formatDateTime } from "@/lib/format";
 
 interface MailLogRow {
@@ -37,18 +37,16 @@ const statusMeta: Record<
   PENDING: { label: "待发送", tone: "amber" },
 };
 
-export default function AdminMailLogsPage() {
+function AdminMailLogsContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const [page, setPage] = useState(1);
+  const { searchParams, updateParams } = useUrlParams();
+  const status = searchParams.get("status") ?? "";
+  const keyword = searchParams.get("keyword") ?? "";
+  const page = pageFromParams(searchParams);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const sessionQuery = useQuery({
-    queryKey: ["internal-session"],
-    queryFn: () => getSession("internal"),
-  });
+  const sessionQuery = useSession("internal");
 
   useEffect(() => {
     if (sessionQuery.data && sessionQuery.data.user.role !== "ADMIN") {
@@ -62,7 +60,7 @@ export default function AdminMailLogsPage() {
       const params = new URLSearchParams({ page: String(page), pageSize: "20" });
       if (status) params.set("status", status);
       if (keyword) params.set("keyword", keyword);
-      return apiFetch<ListResult<MailLogRow>>(`/admin/mail-logs?${params}`);
+      return apiList<MailLogRow>(`/admin/mail-logs?${params}`);
     },
   });
 
@@ -77,9 +75,7 @@ export default function AdminMailLogsPage() {
   });
 
   const rows = logsQuery.data?.items ?? [];
-  const meta = logsQuery.data?.meta as
-    | { page: number; pageSize: number; total: number }
-    | undefined;
+  const meta = logsQuery.data?.meta;
   const totalPages = meta ? Math.max(1, Math.ceil(meta.total / meta.pageSize)) : 1;
 
   return (
@@ -113,7 +109,9 @@ export default function AdminMailLogsPage() {
               className={`${inputClass} mt-1`}
               placeholder="收件人或主题"
               value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
+              onChange={(event) =>
+                updateParams({ keyword: event.target.value, page: null })
+              }
             />
           </div>
           <div>
@@ -124,7 +122,9 @@ export default function AdminMailLogsPage() {
               id="mail-status"
               className={`${inputClass} mt-1`}
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) =>
+                updateParams({ status: event.target.value, page: null })
+              }
             >
               <option value="">全部</option>
               <option value="SENT">已发送</option>
@@ -135,22 +135,8 @@ export default function AdminMailLogsPage() {
           <div className="flex items-end gap-2">
             <button
               type="button"
-              className={primaryButtonClass}
-              onClick={() => {
-                setPage(1);
-                queryClient.invalidateQueries({ queryKey: ["mail-logs"] });
-              }}
-            >
-              筛选
-            </button>
-            <button
-              type="button"
               className={secondaryButtonClass}
-              onClick={() => {
-                setStatus("");
-                setKeyword("");
-                setPage(1);
-              }}
+              onClick={() => updateParams({ status: null, keyword: null, page: null })}
             >
               重置
             </button>
@@ -237,7 +223,7 @@ export default function AdminMailLogsPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page <= 1}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                onClick={() => updateParams({ page: Math.max(1, page - 1) })}
               >
                 上一页
               </button>
@@ -245,7 +231,7 @@ export default function AdminMailLogsPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page >= totalPages}
-                onClick={() => setPage((prev) => prev + 1)}
+                onClick={() => updateParams({ page: page + 1 })}
               >
                 下一页
               </button>
@@ -254,5 +240,13 @@ export default function AdminMailLogsPage() {
         ) : null}
       </section>
     </div>
+  );
+}
+
+export default function AdminMailLogsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-400">加载中…</p>}>
+      <AdminMailLogsContent />
+    </Suspense>
   );
 }

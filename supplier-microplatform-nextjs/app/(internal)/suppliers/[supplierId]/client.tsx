@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   StatusChip,
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/form";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { useUrlParams } from "@/lib/use-url-params";
 
 interface Account {
   id: string;
@@ -112,7 +114,12 @@ const tabs: Array<{ key: TabKey; label: string }> = [
 
 export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TabKey>("accounts");
+  const { searchParams, updateParams } = useUrlParams();
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const requestedTab = searchParams.get("tab");
+  const tab: TabKey = tabs.some((item) => item.key === requestedTab)
+    ? (requestedTab as TabKey)
+    : "accounts";
   const [notice, setNotice] = useState<string | null>(null);
 
   const [accountModal, setAccountModal] = useState<{
@@ -359,15 +366,16 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
                     onClick={() => {
                       const next =
                         supplier.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
-                      if (
-                        window.confirm(
+                      void confirm({
+                        title: next === "DISABLED" ? "停用供应商" : "启用供应商",
+                        description:
                           next === "DISABLED"
-                            ? "确认停用该供应商？停用后不可被邀请参与新的询价。"
+                            ? "确认停用该供应商？其账号会话将失效，且不可被邀请参与新的询价。"
                             : "确认启用该供应商？",
-                        )
-                      ) {
-                        statusMutation.mutate(next);
-                      }
+                        confirmLabel: next === "DISABLED" ? "停用" : "启用",
+                        tone: next === "DISABLED" ? "danger" : "primary",
+                        action: () => statusMutation.mutateAsync(next),
+                      });
                     }}
                   >
                     {supplier.status === "ACTIVE" ? "停用" : "启用"}
@@ -432,7 +440,10 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
             <button
               key={item.key}
               type="button"
-              onClick={() => setTab(item.key)}
+              onClick={() =>
+                updateParams({ tab: item.key === "accounts" ? null : item.key })
+              }
+              aria-current={tab === item.key ? "page" : undefined}
               className={`rounded-t-lg px-4 py-2 text-sm transition ${
                 tab === item.key
                   ? "border-b-2 border-blue-600 font-medium text-blue-700"
@@ -500,13 +511,14 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
                               type="button"
                               className={smallButtonClass}
                               onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `确认向 ${account.email} 发送重置密码邮件？`,
-                                  )
-                                ) {
-                                  accountResetMutation.mutate(account.id);
-                                }
+                                void confirm({
+                                  title: "重置账号密码",
+                                  description: `确认向 ${account.email} 发送重置密码邮件？旧会话将失效。`,
+                                  confirmLabel: "发送重置邮件",
+                                  tone: "primary",
+                                  action: () =>
+                                    accountResetMutation.mutateAsync(account.id),
+                                });
                               }}
                             >
                               重置密码
@@ -514,12 +526,22 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
                             <button
                               type="button"
                               className={smallButtonClass}
-                              onClick={() =>
-                                accountStatusMutation.mutate({
-                                  id: account.id,
-                                  isActive: !account.isActive,
-                                })
-                              }
+                              onClick={() => {
+                                const next = !account.isActive;
+                                void confirm({
+                                  title: next ? "启用账号" : "停用账号",
+                                  description: next
+                                    ? `确认启用账号 ${account.username}？`
+                                    : `确认停用账号 ${account.username}？停用后该账号将立即退出登录。`,
+                                  confirmLabel: next ? "启用" : "停用",
+                                  tone: next ? "primary" : "danger",
+                                  action: () =>
+                                    accountStatusMutation.mutateAsync({
+                                      id: account.id,
+                                      isActive: next,
+                                    }),
+                                });
+                              }}
                             >
                               {account.isActive ? "停用" : "启用"}
                             </button>
@@ -527,13 +549,13 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
                               type="button"
                               className={dangerButtonClass}
                               onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `确认删除账号 ${account.username}？删除后不可恢复。`,
-                                  )
-                                ) {
-                                  accountDeleteMutation.mutate(account.id);
-                                }
+                                void confirm({
+                                  title: "删除供应商账号",
+                                  description: `确认删除账号 ${account.username}？删除后不可恢复。`,
+                                  confirmLabel: "删除账号",
+                                  action: () =>
+                                    accountDeleteMutation.mutateAsync(account.id),
+                                });
                               }}
                             >
                               删除
@@ -876,7 +898,7 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
               />
             </div>
           </div>
-          {accountError ? <p className={errorClass}>{accountError}</p> : null}
+          {accountError ? <p className={errorClass} role="alert">{accountError}</p> : null}
         </div>
       </Modal>
 
@@ -998,7 +1020,7 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
               }
             />
           </div>
-          {ratingError ? <p className={errorClass}>{ratingError}</p> : null}
+          {ratingError ? <p className={errorClass} role="alert">{ratingError}</p> : null}
         </div>
       </Modal>
 
@@ -1078,9 +1100,10 @@ export function SupplierDetailClient({ supplierId }: { supplierId: string }) {
               )}
             </div>
           ) : null}
-          {visibilityError ? <p className={errorClass}>{visibilityError}</p> : null}
+          {visibilityError ? <p className={errorClass} role="alert">{visibilityError}</p> : null}
         </div>
       </Modal>
+      {confirmDialog}
     </div>
   );
 }

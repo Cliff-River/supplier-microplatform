@@ -7,13 +7,6 @@ import type {
   SupplierAuthUser,
 } from '../../common/types/auth-user.js';
 import { MailService } from '../../mail/mail.service.js';
-import {
-  renderAcceptanceSigned,
-  renderAcceptanceUploaded,
-  renderContractReturned,
-  renderContractSubmitted,
-  renderInvoiceSubmitted,
-} from '../../mail/mail-templates.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StorageService } from '../../storage/storage.service.js';
@@ -312,15 +305,15 @@ export class OrdersService {
       throw AppException.validation('请上传修订版合同文件');
     }
 
-    await this.storage.bind(
-      input.attachmentIds,
-      'CONTRACT',
-      order.contract.id,
-      'CONTRACT_FILE',
-      { type: 'INTERNAL', id: user.id },
-    );
-
     await this.prisma.$transaction(async (tx) => {
+      await this.storage.bind(
+        input.attachmentIds,
+        'CONTRACT',
+        order.contract!.id,
+        'CONTRACT_FILE',
+        { type: 'INTERNAL', id: user.id },
+        tx,
+      );
       await tx.contractFile.createMany({
         data: input.attachmentIds.map((attachmentId) => ({
           contractId: order.contract!.id,
@@ -399,24 +392,26 @@ export class OrdersService {
       throw AppException.invalidState('验收单已签署');
     }
 
-    if (input.signedFileId) {
-      await this.storage.bind(
-        [input.signedFileId],
-        'ORDER',
-        id,
-        'SIGNED_ACCEPTANCE',
-        { type: 'INTERNAL', id: user.id },
-      );
-    }
-
-    await this.prisma.acceptanceCertificate.update({
-      where: { id: order.acceptance.id },
-      data: {
-        status: 'SIGNED',
-        signedAt: new Date(),
-        signedByUserId: user.id,
-        signedFileId: input.signedFileId ?? null,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      if (input.signedFileId) {
+        await this.storage.bind(
+          [input.signedFileId],
+          'ORDER',
+          id,
+          'SIGNED_ACCEPTANCE',
+          { type: 'INTERNAL', id: user.id },
+          tx,
+        );
+      }
+      await tx.acceptanceCertificate.update({
+        where: { id: order.acceptance!.id },
+        data: {
+          status: 'SIGNED',
+          signedAt: new Date(),
+          signedByUserId: user.id,
+          signedFileId: input.signedFileId ?? null,
+        },
+      });
     });
 
     await this.audit.record({
@@ -489,15 +484,15 @@ export class OrdersService {
       throw AppException.validation('请上传合同文件');
     }
 
-    await this.storage.bind(
-      input.attachmentIds,
-      'CONTRACT',
-      order.contract.id,
-      'CONTRACT_FILE',
-      { type: 'SUPPLIER', id: user.id },
-    );
-
     await this.prisma.$transaction(async (tx) => {
+      await this.storage.bind(
+        input.attachmentIds,
+        'CONTRACT',
+        order.contract!.id,
+        'CONTRACT_FILE',
+        { type: 'SUPPLIER', id: user.id },
+        tx,
+      );
       await tx.contractFile.createMany({
         data: input.attachmentIds.map((attachmentId) => ({
           contractId: order.contract!.id,
@@ -556,31 +551,36 @@ export class OrdersService {
     }
     const fileId = input.attachmentIds[0];
 
-    await this.storage.bind([fileId], 'ORDER', id, 'ACCEPTANCE_FILE', {
-      type: 'SUPPLIER',
-      id: user.id,
+    await this.prisma.$transaction(async (tx) => {
+      await this.storage.bind(
+        [fileId],
+        'ORDER',
+        id,
+        'ACCEPTANCE_FILE',
+        { type: 'SUPPLIER', id: user.id },
+        tx,
+      );
+      if (order.acceptance) {
+        await tx.acceptanceCertificate.update({
+          where: { id: order.acceptance.id },
+          data: {
+            supplierFileId: fileId,
+            status: 'UPLOADED',
+            uploadedAt: new Date(),
+            uploadedBySupplierUserId: user.id,
+          },
+        });
+      } else {
+        await tx.acceptanceCertificate.create({
+          data: {
+            orderId: id,
+            status: 'UPLOADED',
+            supplierFileId: fileId,
+            uploadedBySupplierUserId: user.id,
+          },
+        });
+      }
     });
-
-    if (order.acceptance) {
-      await this.prisma.acceptanceCertificate.update({
-        where: { id: order.acceptance.id },
-        data: {
-          supplierFileId: fileId,
-          status: 'UPLOADED',
-          uploadedAt: new Date(),
-          uploadedBySupplierUserId: user.id,
-        },
-      });
-    } else {
-      await this.prisma.acceptanceCertificate.create({
-        data: {
-          orderId: id,
-          status: 'UPLOADED',
-          supplierFileId: fileId,
-          uploadedBySupplierUserId: user.id,
-        },
-      });
-    }
 
     await this.audit.record({
       action: 'acceptance.uploaded',
@@ -620,35 +620,42 @@ export class OrdersService {
       throw AppException.invalidState('订单已完成，无法提交发票');
     }
 
-    const invoice = await this.prisma.invoice.create({
-      data: {
-        orderId: id,
-        supplierId: user.supplierId,
-        invoiceNo: input.invoiceNo,
-        amount: input.amount,
-        currency: input.currency ?? 'CNY',
-        note: input.note ?? null,
-        submittedBySupplierUserId: user.id,
-      },
-    });
-
     const invoiceFiles = input.invoiceFileIds ?? [];
     const paymentFiles = input.paymentRequestFileIds ?? [];
-    if (invoiceFiles.length) {
-      await this.storage.bind(invoiceFiles, 'INVOICE', invoice.id, 'INVOICE_FILE', {
-        type: 'SUPPLIER',
-        id: user.id,
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.invoice.create({
+        data: {
+          orderId: id,
+          supplierId: user.supplierId,
+          invoiceNo: input.invoiceNo,
+          amount: input.amount,
+          currency: input.currency ?? 'CNY',
+          note: input.note ?? null,
+          submittedBySupplierUserId: user.id,
+        },
       });
-    }
-    if (paymentFiles.length) {
-      await this.storage.bind(
-        paymentFiles,
-        'INVOICE',
-        invoice.id,
-        'PAYMENT_REQUEST',
-        { type: 'SUPPLIER', id: user.id },
-      );
-    }
+      if (invoiceFiles.length) {
+        await this.storage.bind(
+          invoiceFiles,
+          'INVOICE',
+          created.id,
+          'INVOICE_FILE',
+          { type: 'SUPPLIER', id: user.id },
+          tx,
+        );
+      }
+      if (paymentFiles.length) {
+        await this.storage.bind(
+          paymentFiles,
+          'INVOICE',
+          created.id,
+          'PAYMENT_REQUEST',
+          { type: 'SUPPLIER', id: user.id },
+          tx,
+        );
+      }
+      return created;
+    });
 
     await this.audit.record({
       action: 'invoice.submitted',
@@ -685,17 +692,6 @@ export class OrdersService {
     return users.map((row) => row.email);
   }
 
-  private mailAttachments(ids: string[]) {
-    return this.prisma.attachment.findMany({ where: { id: { in: ids } } }).then(
-      (files) =>
-        files.map((file) => ({
-          filename: file.fileName,
-          path: this.storage.absolutePath(file.storageKey),
-          contentType: file.mimeType,
-        })),
-    );
-  }
-
   private async mailInternalContract(
     orderId: string,
     templateKey: 'contract.submitted' | 'acceptance.uploaded' | 'invoice.submitted',
@@ -710,7 +706,6 @@ export class OrdersService {
     const recipients = await this.internalRecipients(order.project);
     if (!recipients.length) return;
     const platform = await this.settings.getPlatformInfo();
-    const attachments = await this.mailAttachments(attachmentIds);
     const common = {
       orderNo: order.orderNo,
       supplierName: order.supplier.name,
@@ -720,37 +715,22 @@ export class OrdersService {
       contactEmail: order.project.contactEmail,
     };
 
-    const rendered =
-      templateKey === 'contract.submitted'
-        ? renderContractSubmitted(
-            { appName: platform.name, appUrl: platform.url },
-            { ...common, note: null },
-          )
-        : templateKey === 'acceptance.uploaded'
-          ? renderAcceptanceUploaded(
-              { appName: platform.name, appUrl: platform.url },
-              common,
-            )
-          : renderInvoiceSubmitted(
-              { appName: platform.name, appUrl: platform.url },
-              {
-                ...common,
-                invoiceNo: invoice?.invoiceNo ?? '-',
-                amount: invoice ? Number(invoice.amount).toFixed(2) : '-',
-                currency: invoice?.currency ?? 'CNY',
-                note: invoice?.note ?? null,
-              },
-            );
-
     await this.mail.send({
       templateKey,
       to: recipients,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
+      params: {
+        ...common,
+        note:
+          templateKey === 'contract.submitted'
+            ? null
+            : (invoice?.note ?? null),
+        invoiceNo: invoice?.invoiceNo ?? '-',
+        amount: invoice ? Number(invoice.amount).toFixed(2) : '-',
+        currency: invoice?.currency ?? 'CNY',
+      },
       relatedType: 'order',
       relatedId: order.id,
-      attachments,
+      attachmentIds,
     });
   }
 
@@ -767,7 +747,6 @@ export class OrdersService {
     const recipients = await this.supplierRecipients(order.supplierId);
     if (!recipients.length) return;
     const platform = await this.settings.getPlatformInfo();
-    const attachments = await this.mailAttachments(attachmentIds);
     const common = {
       orderNo: order.orderNo,
       supplierName: order.supplier.name,
@@ -776,26 +755,14 @@ export class OrdersService {
       contactPhone: order.project.contactPhone ?? undefined,
       contactEmail: order.project.contactEmail,
     };
-    const rendered =
-      templateKey === 'contract.returned'
-        ? renderContractReturned(
-            { appName: platform.name, appUrl: platform.url },
-            common,
-          )
-        : renderAcceptanceSigned(
-            { appName: platform.name, appUrl: platform.url },
-            { ...common, orderNo: order.orderNo },
-          );
 
     await this.mail.send({
       templateKey,
       to: recipients,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
+      params: common,
       relatedType: 'order',
       relatedId: order.id,
-      attachments,
+      attachmentIds,
     });
   }
 

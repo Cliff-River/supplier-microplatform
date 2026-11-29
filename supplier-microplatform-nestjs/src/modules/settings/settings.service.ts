@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ENV, type Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { AppException } from '../../common/errors/app.exception.js';
 
 export const SettingKey = {
   platformName: 'platform.name',
@@ -61,12 +62,31 @@ export class SettingsService {
   }
 
   async setMany(entries: Record<string, string>): Promise<void> {
-    for (const [key, value] of Object.entries(entries)) {
-      await this.prisma.systemSetting.upsert({
-        where: { key },
-        create: { key, value },
-        update: { value },
-      });
+    const normalized = { ...entries };
+    const platformUrl = normalized[SettingKey.platformUrl];
+    if (platformUrl !== undefined) {
+      let parsed: URL;
+      try {
+        parsed = new URL(platformUrl);
+      } catch {
+        throw AppException.validation('平台地址格式不正确');
+      }
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        throw AppException.validation('平台地址仅允许 HTTP 或 HTTPS 协议');
+      }
+      if (this.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+        throw AppException.validation('生产环境平台地址必须使用 HTTPS');
+      }
+      normalized[SettingKey.platformUrl] = platformUrl.replace(/\/+$/, '');
     }
+    await this.prisma.$transaction(async (tx) => {
+      for (const [key, value] of Object.entries(normalized)) {
+        await tx.systemSetting.upsert({
+          where: { key },
+          create: { key, value },
+          update: { value },
+        });
+      }
+    });
   }
 }

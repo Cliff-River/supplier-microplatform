@@ -96,11 +96,11 @@ export default function SupplierQuotesPage() {
                       <p className="font-medium tabular-nums text-slate-800">
                         {formatMoney(quote.totalPrice, quote.currency)}
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs tabular-nums text-slate-400">
                         单价 {formatMoney(quote.unitPrice, quote.currency)}
                       </p>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 tabular-nums text-slate-600">
                       {quote.deliveryDays === null
                         ? "-"
                         : `${quote.deliveryDays} 天`}
@@ -110,7 +110,7 @@ export default function SupplierQuotesPage() {
                         </p>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 tabular-nums text-slate-600">
                       v{quote.version}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-400">

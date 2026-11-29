@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
@@ -13,8 +13,9 @@ import {
   secondaryButtonClass,
   smallButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
-import { getSession } from "@/lib/auth";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
+import { useSession } from "@/lib/use-session";
+import { pageFromParams, useUrlParams } from "@/lib/use-url-params";
 import { formatDateTime } from "@/lib/format";
 
 interface SettingsResponse {
@@ -70,10 +71,13 @@ const mailStatusMeta: Record<
 
 type TabKey = "platform" | "mail" | "audit";
 
-export default function AdminSettingsPage() {
+function AdminSettingsContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TabKey>("platform");
+  const { searchParams, updateParams } = useUrlParams();
+  const requestedTab = searchParams.get("tab");
+  const tab: TabKey =
+    requestedTab === "mail" || requestedTab === "audit" ? requestedTab : "platform";
   const [notice, setNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -85,13 +89,10 @@ export default function AdminSettingsPage() {
   });
   const [testTo, setTestTo] = useState("");
   const [testError, setTestError] = useState<string | null>(null);
-  const [mailPage, setMailPage] = useState(1);
-  const [auditPage, setAuditPage] = useState(1);
+  const mailPage = pageFromParams(searchParams, "mailPage");
+  const auditPage = pageFromParams(searchParams, "auditPage");
 
-  const sessionQuery = useQuery({
-    queryKey: ["internal-session"],
-    queryFn: () => getSession("internal"),
-  });
+  const sessionQuery = useSession("internal");
 
   useEffect(() => {
     if (sessionQuery.data && sessionQuery.data.user.role !== "ADMIN") {
@@ -118,6 +119,14 @@ export default function AdminSettingsPage() {
     });
     setTestTo((prev) => prev || platform.contactEmail);
   }, [settingsQuery.data]);
+
+  useEffect(() => {
+    if (saveError) document.getElementById("settings-save-error")?.focus();
+  }, [saveError]);
+
+  useEffect(() => {
+    if (testError) document.getElementById("settings-test-error")?.focus();
+  }, [testError]);
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -160,18 +169,14 @@ export default function AdminSettingsPage() {
   const mailLogsQuery = useQuery({
     queryKey: ["mail-logs", mailPage],
     queryFn: () =>
-      apiFetch<ListResult<MailLogRow>>(
-        `/admin/mail-logs?page=${mailPage}&pageSize=20`,
-      ),
+      apiList<MailLogRow>(`/admin/mail-logs?page=${mailPage}&pageSize=20`),
     enabled: tab === "mail",
   });
 
   const auditLogsQuery = useQuery({
     queryKey: ["audit-logs", auditPage],
     queryFn: () =>
-      apiFetch<ListResult<AuditLogRow>>(
-        `/admin/audit-logs?page=${auditPage}&pageSize=20`,
-      ),
+      apiList<AuditLogRow>(`/admin/audit-logs?page=${auditPage}&pageSize=20`),
     enabled: tab === "audit",
   });
 
@@ -250,7 +255,10 @@ export default function AdminSettingsPage() {
           <button
             key={item.key}
             type="button"
-            onClick={() => setTab(item.key)}
+            onClick={() =>
+              updateParams({ tab: item.key === "platform" ? null : item.key })
+            }
+            aria-current={tab === item.key ? "page" : undefined}
             className={`rounded-t-lg px-4 py-2 text-sm transition ${
               tab === item.key
                 ? "border-b-2 border-blue-600 font-medium text-blue-700"
@@ -340,6 +348,7 @@ export default function AdminSettingsPage() {
                   id="contact-email"
                   type="email"
                   className={`${inputClass} mt-1`}
+                  spellCheck={false}
                   value={form.contactEmail}
                   onChange={(event) =>
                     setForm((prev) => ({
@@ -350,7 +359,16 @@ export default function AdminSettingsPage() {
                 />
               </div>
             </div>
-            {saveError ? <p className={errorClass}>{saveError}</p> : null}
+            {saveError ? (
+              <p
+                id="settings-save-error"
+                className={`${errorClass} outline-none`}
+                role="alert"
+                tabIndex={-1}
+              >
+                {saveError}
+              </p>
+            ) : null}
             <div className="flex justify-end">
               <button
                 type="button"
@@ -399,13 +417,30 @@ export default function AdminSettingsPage() {
 
             <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
               <h3 className="text-sm font-semibold text-slate-900">发送测试邮件</h3>
+              <label className={labelClass} htmlFor="test-mail-to">
+                收件人邮箱
+              </label>
               <input
+                id="test-mail-to"
+                type="email"
                 className={inputClass}
                 placeholder="收件人邮箱"
+                spellCheck={false}
                 value={testTo}
+                aria-invalid={Boolean(testError)}
+                aria-describedby={testError ? "settings-test-error" : undefined}
                 onChange={(event) => setTestTo(event.target.value)}
               />
-              {testError ? <p className={errorClass}>{testError}</p> : null}
+              {testError ? (
+                <p
+                  id="settings-test-error"
+                  className={`${errorClass} outline-none`}
+                  role="alert"
+                  tabIndex={-1}
+                >
+                  {testError}
+                </p>
+              ) : null}
               <button
                 type="button"
                 className={secondaryButtonClass}
@@ -484,12 +519,8 @@ export default function AdminSettingsPage() {
               </table>
             </div>
           )}
-          {pagination(
-            mailLogsQuery.data?.meta as
-              | { page: number; pageSize: number; total: number }
-              | undefined,
-            mailPage,
-            setMailPage,
+          {pagination(mailLogsQuery.data?.meta, mailPage, (value) =>
+            updateParams({ mailPage: value === 1 ? null : value }),
           )}
         </section>
       ) : null}
@@ -539,15 +570,19 @@ export default function AdminSettingsPage() {
               </table>
             </div>
           )}
-          {pagination(
-            auditLogsQuery.data?.meta as
-              | { page: number; pageSize: number; total: number }
-              | undefined,
-            auditPage,
-            setAuditPage,
+          {pagination(auditLogsQuery.data?.meta, auditPage, (value) =>
+            updateParams({ auditPage: value === 1 ? null : value }),
           )}
         </section>
       ) : null}
     </div>
+  );
+}
+
+export default function AdminSettingsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-400">加载中…</p>}>
+      <AdminSettingsContent />
+    </Suspense>
   );
 }

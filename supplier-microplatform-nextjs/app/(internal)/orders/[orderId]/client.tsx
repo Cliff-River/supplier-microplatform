@@ -10,6 +10,7 @@ import {
   type UploadedFile,
 } from "@/components/attachments/attachments";
 import { PageHeader } from "@/components/ui/page-header";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   StatusChip,
   acceptanceStatusMeta,
@@ -89,6 +90,7 @@ interface OrderDetail {
 
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const queryClient = useQueryClient();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showReturn, setShowReturn] = useState(false);
@@ -109,21 +111,12 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
   };
 
   const actionMutation = useMutation({
-    mutationFn: async (action: "complete" | "cancel") => {
-      if (action === "cancel") {
-        if (!window.confirm("取消后订单不可恢复，确认取消？")) return null;
-        return apiFetch<OrderDetail>(`/orders/${orderId}/cancel`, {
-          method: "POST",
-          body: JSON.stringify({ reason: null }),
-        });
-      }
-      return apiFetch<OrderDetail>(`/orders/${orderId}/${action}`, {
+    mutationFn: async (action: "complete" | "cancel") =>
+      apiFetch<OrderDetail>(`/orders/${orderId}/${action}`, {
         method: "POST",
-        body: JSON.stringify({}),
-      });
-    },
-    onSuccess: (result) => {
-      if (!result) return;
+        body: JSON.stringify({ reason: null }),
+      }),
+    onSuccess: () => {
       setError(null);
       setNotice("操作已完成");
       refresh();
@@ -220,11 +213,14 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                   className={primaryButtonClass}
                   disabled={actionMutation.isPending}
                   onClick={() => {
-                    if (!window.confirm("确认订单履约已完成？完成后仍可签署验收单。")) {
-                      return;
-                    }
                     setError(null);
-                    actionMutation.mutate("complete");
+                    void confirm({
+                      title: "完成订单",
+                      description: "确认订单履约已完成？完成后仍可签署验收单。",
+                      confirmLabel: "标记完成",
+                      tone: "primary",
+                      action: () => actionMutation.mutateAsync("complete"),
+                    });
                   }}
                 >
                   标记订单完成
@@ -235,7 +231,12 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                   disabled={actionMutation.isPending}
                   onClick={() => {
                     setError(null);
-                    actionMutation.mutate("cancel");
+                    void confirm({
+                      title: "取消订单",
+                      description: "取消后订单不可恢复，确认取消？",
+                      confirmLabel: "取消订单",
+                      action: () => actionMutation.mutateAsync("cancel"),
+                    });
                   }}
                 >
                   取消订单
@@ -251,7 +252,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
           {notice}
         </div>
       ) : null}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? <p className={errorClass} role="alert">{error}</p> : null}
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
@@ -340,9 +341,14 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                 className={secondaryButtonClass}
                 disabled={completeContractMutation.isPending}
                 onClick={() => {
-                  if (!window.confirm("确认合同已完成线下签署？")) return;
                   setError(null);
-                  completeContractMutation.mutate();
+                  void confirm({
+                    title: "完成合同",
+                    description: "确认合同已完成线下签署？订单将进入履约中。",
+                    confirmLabel: "标记合同完成",
+                    tone: "primary",
+                    action: () => completeContractMutation.mutateAsync(),
+                  });
                 }}
               >
                 标记合同完成
@@ -538,7 +544,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                     {formatDateTime(invoice.createdAt)}
                   </p>
                 </div>
-                <p className="mt-1 text-sm text-slate-600">
+                <p className="mt-1 text-sm tabular-nums text-slate-600">
                   {formatMoney(invoice.amount, invoice.currency)}
                 </p>
                 {invoice.note ? (
@@ -568,6 +574,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
           </div>
         ) : null}
       </section>
+      {confirmDialog}
     </div>
   );
 }

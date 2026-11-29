@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AttachmentField,
   type UploadedFile,
@@ -15,7 +15,7 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
 
 interface SupplierOption {
   id: string;
@@ -53,13 +53,18 @@ export default function NewProjectClient() {
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [send, setSend] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorTarget, setErrorTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error && !errorTarget) {
+      document.getElementById("new-project-error")?.focus();
+    }
+  }, [error, errorTarget]);
 
   const suppliersQuery = useQuery({
     queryKey: ["suppliers", "options"],
     queryFn: () =>
-      apiFetch<ListResult<SupplierOption>>(
-        "/suppliers?pageSize=100&status=ACTIVE",
-      ),
+      apiList<SupplierOption>("/suppliers?pageSize=100&status=ACTIVE"),
   });
 
   const suppliers = useMemo(() => {
@@ -104,8 +109,17 @@ export default function NewProjectClient() {
         router.replace(`/projects/${result.id}`);
       }
     },
-    onError: (submitError) => setError(errorMessage(submitError)),
+    onError: (submitError) => {
+      setErrorTarget(null);
+      setError(errorMessage(submitError));
+    },
   });
+
+  function showError(target: string, message: string) {
+    setErrorTarget(target);
+    setError(message);
+    document.getElementById(target)?.focus();
+  }
 
   function toggleSupplier(id: string) {
     setSelectedSupplierIds((prev) =>
@@ -125,14 +139,25 @@ export default function NewProjectClient() {
         onSubmit={(event) => {
           event.preventDefault();
           setError(null);
-          if (!project.name.trim()) return setError("请填写项目名称");
-          if (!project.contactName.trim()) return setError("请填写联系人姓名");
-          if (!project.contactEmail.trim()) return setError("请填写联系人邮箱");
-          if (!inquiry.title.trim()) return setError("请填写询价项标题");
-          if (!(Number(inquiry.quantity) > 0)) return setError("数量必须大于 0");
-          if (!inquiry.deadline) return setError("请选择报价截止时间");
+          setErrorTarget(null);
+          if (!project.name.trim()) return showError("project-name", "请填写项目名称");
+          if (!project.contactName.trim()) {
+            return showError("project-contact", "请填写联系人姓名");
+          }
+          if (!project.contactEmail.trim()) {
+            return showError("project-email", "请填写联系人邮箱");
+          }
+          if (!inquiry.title.trim()) {
+            return showError("inquiry-title", "请填写询价项标题");
+          }
+          if (!(Number(inquiry.quantity) > 0)) {
+            return showError("inquiry-quantity", "数量必须大于 0");
+          }
+          if (!inquiry.deadline) {
+            return showError("inquiry-deadline", "请选择报价截止时间");
+          }
           if (send && selectedSupplierIds.length === 0) {
-            return setError("发送询价前至少选择 1 家供应商");
+            return showError("project-suppliers", "发送询价前至少选择 1 家供应商");
           }
           mutation.mutate();
         }}
@@ -150,6 +175,10 @@ export default function NewProjectClient() {
                 value={project.name}
                 onChange={(event) =>
                   setProject((prev) => ({ ...prev, name: event.target.value }))
+                }
+                aria-invalid={errorTarget === "project-name"}
+                aria-describedby={
+                  errorTarget === "project-name" ? "new-project-error" : undefined
                 }
                 required
               />
@@ -184,6 +213,10 @@ export default function NewProjectClient() {
                     contactName: event.target.value,
                   }))
                 }
+                aria-invalid={errorTarget === "project-contact"}
+                aria-describedby={
+                  errorTarget === "project-contact" ? "new-project-error" : undefined
+                }
                 required
               />
             </div>
@@ -201,6 +234,11 @@ export default function NewProjectClient() {
                     ...prev,
                     contactEmail: event.target.value,
                   }))
+                }
+                spellCheck={false}
+                aria-invalid={errorTarget === "project-email"}
+                aria-describedby={
+                  errorTarget === "project-email" ? "new-project-error" : undefined
                 }
                 required
               />
@@ -259,6 +297,10 @@ export default function NewProjectClient() {
                 onChange={(event) =>
                   setInquiry((prev) => ({ ...prev, title: event.target.value }))
                 }
+                aria-invalid={errorTarget === "inquiry-title"}
+                aria-describedby={
+                  errorTarget === "inquiry-title" ? "new-project-error" : undefined
+                }
                 required
               />
             </div>
@@ -278,6 +320,10 @@ export default function NewProjectClient() {
                     ...prev,
                     quantity: event.target.value,
                   }))
+                }
+                aria-invalid={errorTarget === "inquiry-quantity"}
+                aria-describedby={
+                  errorTarget === "inquiry-quantity" ? "new-project-error" : undefined
                 }
                 required
               />
@@ -311,6 +357,10 @@ export default function NewProjectClient() {
                     deadline: event.target.value,
                   }))
                 }
+                aria-invalid={errorTarget === "inquiry-deadline"}
+                aria-describedby={
+                  errorTarget === "inquiry-deadline" ? "new-project-error" : undefined
+                }
                 required
               />
             </div>
@@ -343,11 +393,19 @@ export default function NewProjectClient() {
               <input
                 className={`${inputClass} h-9 w-56`}
                 placeholder="搜索供应商"
+                aria-label="搜索供应商"
                 value={supplierSearch}
                 onChange={(event) => setSupplierSearch(event.target.value)}
               />
             </div>
-            <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
+            <div
+              id="project-suppliers"
+              className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 outline-none"
+              tabIndex={-1}
+              aria-describedby={
+                errorTarget === "project-suppliers" ? "new-project-error" : undefined
+              }
+            >
               {suppliersQuery.isLoading ? (
                 <p className="px-3 py-4 text-xs text-slate-400">加载中…</p>
               ) : suppliers.length === 0 ? (
@@ -358,22 +416,25 @@ export default function NewProjectClient() {
                 <ul className="divide-y divide-slate-100">
                   {suppliers.map((supplier) => (
                     <li key={supplier.id}>
-                      <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50">
+                      <label className="flex min-w-0 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50">
                         <input
                           type="checkbox"
                           checked={selectedSupplierIds.includes(supplier.id)}
                           onChange={() => toggleSupplier(supplier.id)}
                         />
-                        <span className="flex-1">
-                          <span className="font-medium text-slate-800">
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className="block truncate font-medium text-slate-800"
+                            title={supplier.name}
+                          >
                             {supplier.name}
                           </span>
-                          <span className="ml-2 text-xs text-slate-400">
+                          <span className="block truncate text-xs text-slate-400">
                             {supplier.code}
                             {supplier.category ? ` · ${supplier.category}` : ""}
                           </span>
                         </span>
-                        <span className="text-xs text-slate-500">
+                        <span className="shrink-0 text-xs tabular-nums text-slate-500">
                           评级 {Number(supplier.ratingAvg).toFixed(1)}
                         </span>
                       </label>
@@ -394,7 +455,16 @@ export default function NewProjectClient() {
           </label>
         </section>
 
-        {error ? <p className={errorClass}>{error}</p> : null}
+        {error ? (
+          <p
+            id="new-project-error"
+            className={`${errorClass} outline-none`}
+            role="alert"
+            tabIndex={-1}
+          >
+            {error}
+          </p>
+        ) : null}
 
         <div className="flex items-center gap-3">
           <button

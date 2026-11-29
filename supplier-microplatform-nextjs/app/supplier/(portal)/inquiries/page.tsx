@@ -69,7 +69,10 @@ export default function SupplierInquiriesPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p
+                        className="max-w-full truncate text-sm font-semibold text-slate-900"
+                        title={inquiry.title}
+                      >
                         {inquiry.title}
                       </p>
                       <StatusChip tone={expired ? "amber" : "blue"}>
@@ -83,7 +86,7 @@ export default function SupplierInquiriesPage() {
                         <StatusChip tone="neutral">未报价</StatusChip>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs tabular-nums text-slate-400">
                       {inquiry.code} · {formatNumber(inquiry.quantity)}
                       {inquiry.unit} · 截止 {formatDateTime(inquiry.deadline)}
                     </p>

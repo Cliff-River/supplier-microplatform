@@ -14,22 +14,35 @@ description: 本项目的 HeroUI v3 与 Tailwind 4 用法约定：认证表单�
 ## 认证表单模式
 
 ```tsx
-import { Button, Input } from "@heroui/react";
+import {
+  Button,
+  Description,
+  FieldError,
+  Input,
+  Label,
+  TextField,
+} from "@heroui/react";
 
-<Input
-  label="用户名或邮箱"
-  value={username}
-  onValueChange={setUsername}
-  isRequired
-  autoComplete="username"
-/>
-<Button type="submit" color="primary" isLoading={pending} className="w-full">
-  登录
+<TextField isRequired isInvalid={Boolean(usernameError)}>
+  <Label>用户名或邮箱</Label>
+  <Input
+    name="username"
+    value={username}
+    onChange={(event) => setUsername(event.target.value)}
+    autoComplete="username"
+    spellCheck={false}
+  />
+  <Description>请输入管理员分配的用户名或邮箱</Description>
+  <FieldError>{usernameError}</FieldError>
+</TextField>
+<Button type="submit" variant="primary" isDisabled={pending} className="w-full">
+  {pending ? "登录中…" : "登录"}
 </Button>
 ```
 
-- 使用受控写法（`value` + `onValueChange`）。
-- 提交按钮用 `isLoading` 防重；错误用表单内文案展示，不只依赖 toast。
+- 使用受控写法（`value` + `onChange`）；字段语义使用 `TextField/Label/Description/FieldError`。
+- 以安装版本的类型为准：按钮使用 `variant="primary"` 与 `isDisabled`，不要使用旧版 `color` / `isLoading`。
+- 请求期间禁用提交并显示进行中文案；错误用表单内文案展示，不只依赖 toast。
 
 ## 业务页面模式
 
@@ -49,7 +62,8 @@ import {
 ```
 
 - 新增按钮/输入样式时优先复用上述常量；确需新样式再扩展 `form.ts`。
-- 弹窗使用 `components/ui/modal.tsx`（`open/title/onClose/footer/wide`），不要引入第二套 Modal。
+- 弹窗统一使用 `components/ui/modal.tsx`（`open/title/onClose/footer/wide`），不要引入第二套调用 API；其内部可用 HeroUI 包装或自研，但必须保留焦点陷阱、焦点还原、读屏语义与键盘操作。
+- 销毁性操作统一使用基于同一 Modal 的 `ConfirmDialog`，不直接使用 `window.confirm`。
 - 状态标签使用 `components/ui/status-chip.tsx` 的 `StatusChip` 与 `*Meta` 映射，保持颜色语义一致。
 
 ## 视觉规范

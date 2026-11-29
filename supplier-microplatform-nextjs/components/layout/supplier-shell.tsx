@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,7 +10,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getSession, signOut } from "@/lib/auth";
+import { signOut } from "@/lib/auth";
+import { useAuthErrorRedirect, useSession } from "@/lib/use-session";
 import { Icon, type IconName } from "@/components/icons";
 
 const navItems: Array<{ href: string; label: string; icon: IconName }> = [
@@ -33,6 +34,7 @@ function NavLinks({ pathname }: { pathname: string | null }) {
           <Link
             key={item.href}
             href={item.href}
+            aria-current={active ? "page" : undefined}
             className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
               active
                 ? "bg-blue-50 font-medium text-blue-700"
@@ -70,10 +72,8 @@ export function SupplierShell({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const { data: session, isLoading } = useQuery({
-    queryKey: ["supplier-session"],
-    queryFn: () => getSession("supplier"),
-  });
+  const { data: session, isLoading } = useSession("supplier");
+  useAuthErrorRedirect("supplier");
 
   useEffect(() => {
     if (isLoading) return;
@@ -96,13 +96,22 @@ export function SupplierShell({ children }: { children: ReactNode }) {
   const user = session?.user;
 
   async function handleLogout() {
-    await signOut("supplier");
-    queryClient.clear();
-    router.replace("/supplier/login");
+    try {
+      await signOut("supplier");
+    } finally {
+      queryClient.clear();
+      router.replace("/supplier/login");
+    }
   }
 
   return (
     <div className="min-h-screen bg-slate-50">
+      <a
+        href="#main"
+        className="fixed top-3 left-4 z-100 -translate-y-24 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-transform focus:translate-y-0"
+      >
+        跳转到主要内容
+      </a>
       <Suspense fallback={null}>
         <PathnameChangeListener onPathnameChange={handlePathnameChange} />
       </Suspense>
@@ -163,7 +172,11 @@ export function SupplierShell({ children }: { children: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8"
+      >
         {children}
       </main>
     </div>

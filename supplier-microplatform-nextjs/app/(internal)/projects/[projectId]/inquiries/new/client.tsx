@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AttachmentField,
   type UploadedFile,
@@ -15,7 +15,7 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
+import { apiFetch, apiList, errorMessage } from "@/lib/api-client";
 
 interface ProjectDetail {
   id: string;
@@ -51,6 +51,13 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
   const [supplierSearch, setSupplierSearch] = useState("");
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [errorTarget, setErrorTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error && !errorTarget) {
+      document.getElementById("new-inquiry-error")?.focus();
+    }
+  }, [error, errorTarget]);
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
@@ -60,9 +67,7 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
   const suppliersQuery = useQuery({
     queryKey: ["suppliers", "options"],
     queryFn: () =>
-      apiFetch<ListResult<SupplierOption>>(
-        "/suppliers?pageSize=100&status=ACTIVE",
-      ),
+      apiList<SupplierOption>("/suppliers?pageSize=100&status=ACTIVE"),
   });
 
   const suppliers = useMemo(() => {
@@ -92,8 +97,17 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
       }),
     onSuccess: (created) =>
       router.replace(`/projects/${projectId}/inquiries/${created.id}`),
-    onError: (submitError) => setError(errorMessage(submitError)),
+    onError: (submitError) => {
+      setErrorTarget(null);
+      setError(errorMessage(submitError));
+    },
   });
+
+  function showError(target: string, message: string) {
+    setErrorTarget(target);
+    setError(message);
+    document.getElementById(target)?.focus();
+  }
 
   if (projectQuery.error) {
     return <p className="text-sm text-red-600">{errorMessage(projectQuery.error)}</p>;
@@ -116,9 +130,16 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
         onSubmit={(event) => {
           event.preventDefault();
           setError(null);
-          if (!form.title.trim()) return setError("请填写询价项标题");
-          if (!(Number(form.quantity) > 0)) return setError("数量必须大于 0");
-          if (!form.deadline) return setError("请选择报价截止时间");
+          setErrorTarget(null);
+          if (!form.title.trim()) {
+            return showError("inquiry-title", "请填写询价项标题");
+          }
+          if (!(Number(form.quantity) > 0)) {
+            return showError("inquiry-quantity", "数量必须大于 0");
+          }
+          if (!form.deadline) {
+            return showError("inquiry-deadline", "请选择报价截止时间");
+          }
           mutation.mutate();
         }}
       >
@@ -133,6 +154,10 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
               value={form.title}
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, title: event.target.value }))
+              }
+              aria-invalid={errorTarget === "inquiry-title"}
+              aria-describedby={
+                errorTarget === "inquiry-title" ? "new-inquiry-error" : undefined
               }
               required
             />
@@ -150,6 +175,10 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
               value={form.quantity}
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, quantity: event.target.value }))
+              }
+              aria-invalid={errorTarget === "inquiry-quantity"}
+              aria-describedby={
+                errorTarget === "inquiry-quantity" ? "new-inquiry-error" : undefined
               }
               required
             />
@@ -180,6 +209,10 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, deadline: event.target.value }))
               }
+              aria-invalid={errorTarget === "inquiry-deadline"}
+              aria-describedby={
+                errorTarget === "inquiry-deadline" ? "new-inquiry-error" : undefined
+              }
               required
             />
           </div>
@@ -209,6 +242,7 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
             <input
               className={`${inputClass} h-9 w-56`}
               placeholder="搜索供应商"
+              aria-label="搜索供应商"
               value={supplierSearch}
               onChange={(event) => setSupplierSearch(event.target.value)}
             />
@@ -220,7 +254,7 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
               <ul className="divide-y divide-slate-100">
                 {suppliers.map((supplier) => (
                   <li key={supplier.id}>
-                    <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50">
+                    <label className="flex min-w-0 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50">
                       <input
                         type="checkbox"
                         checked={selectedSupplierIds.includes(supplier.id)}
@@ -232,15 +266,18 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
                           )
                         }
                       />
-                      <span className="flex-1">
-                        <span className="font-medium text-slate-800">
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className="block truncate font-medium text-slate-800"
+                          title={supplier.name}
+                        >
                           {supplier.name}
                         </span>
-                        <span className="ml-2 text-xs text-slate-400">
+                        <span className="block truncate text-xs text-slate-400">
                           {supplier.code}
                         </span>
                       </span>
-                      <span className="text-xs text-slate-500">
+                      <span className="shrink-0 text-xs tabular-nums text-slate-500">
                         评级 {Number(supplier.ratingAvg).toFixed(1)}
                       </span>
                     </label>
@@ -254,7 +291,16 @@ export function NewInquiryClient({ projectId }: { projectId: string }) {
           </p>
         </section>
 
-        {error ? <p className={errorClass}>{error}</p> : null}
+        {error ? (
+          <p
+            id="new-inquiry-error"
+            className={`${errorClass} outline-none`}
+            role="alert"
+            tabIndex={-1}
+          >
+            {error}
+          </p>
+        ) : null}
 
         <div className="flex gap-3">
           <button

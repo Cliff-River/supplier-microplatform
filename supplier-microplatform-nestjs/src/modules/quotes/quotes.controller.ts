@@ -25,6 +25,7 @@ const submitQuoteSchema = z.object({
   validUntil: z.coerce.date().nullable().optional(),
   note: z.string().trim().max(1000).nullable().optional(),
   attachmentIds: z.array(z.string()).default([]),
+  expectedVersion: z.coerce.number().int().min(1).optional(),
 });
 
 @Controller('inquiries')

@@ -6,7 +6,7 @@ export default function ResetPasswordPage() {
     <AuthShell
       eyebrow="Reset Password"
       title="设置新密码"
-      description="请设置至少 8 个字符的新密码，重置后使用新密码登录。"
+      description="请设置 12 至 256 个字符的新密码，重置后使用新密码登录。"
     >
       <ResetPasswordForm kind="internal" />
     </AuthShell>

@@ -56,9 +56,17 @@ function service(options: { current?: Record<string, unknown> | null } = {}) {
     contract: { id: 'c1' },
   };
   const tx = {
-    inquiry: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    inquiry: {
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      create: vi.fn(async () => ({ id: 'i1', code: 'INQ-1', title: '询价一' })),
+    },
+    inquirySupplier: {
+      createMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     order: { create: vi.fn(async () => ({ id: 'o1', orderNo: 'ORD-1' })) },
     contract: { create: vi.fn(async () => ({ id: 'c1' })) },
+    auditLog: { createMany: vi.fn(async () => ({ count: 1 })) },
   };
   const prisma = {
     project: { findUnique: vi.fn(async () => project) },
@@ -107,14 +115,16 @@ function service(options: { current?: Record<string, unknown> | null } = {}) {
     bind: vi.fn(async () => undefined),
     absolutePath: vi.fn(() => '/tmp/file'),
   };
+  const codes = { next: vi.fn(async () => 'ORD-1') };
   const inquiries = new InquiriesService(
     prisma as unknown as PrismaService,
     audit as never,
     mail as never,
     settings as never,
     storage as never,
+    codes as never,
   );
-  return { inquiries, prisma, audit, mail, storage, tx };
+  return { inquiries, prisma, audit, mail, storage, tx, codes };
 }
 
 describe('InquiriesService 查询与权限', () => {
@@ -198,13 +208,22 @@ describe('InquiriesService 状态流转', () => {
   });
 
   it('到期自动关闭并记录审计', async () => {
-    const { inquiries, prisma, audit } = service();
+    const { inquiries, tx, audit } = service();
     await expect(inquiries.closeExpired()).resolves.toBe(1);
-    expect(prisma.inquiry.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['i1'] }, status: 'OPEN' },
+    expect(tx.inquiry.updateMany).toHaveBeenCalledWith({
+      where: { id: 'i1', status: 'OPEN', deadline: { lte: expect.any(Date) } },
       data: expect.objectContaining({ status: 'CLOSED' }),
     });
-    expect(audit.record).toHaveBeenCalledWith(
+    expect(tx.auditLog.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          actorType: 'SYSTEM',
+          action: 'inquiry.auto_closed',
+          targetId: 'i1',
+        }),
+      ],
+    });
+    expect(audit.record).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'inquiry.auto_closed' }),
     );
   });
@@ -252,6 +271,7 @@ describe('InquiriesService 选标', () => {
     });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'inquiry.awarded' }),
+      tx,
     );
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CodeService,
   dailyCode,
   daysFromNow,
   formatShanghaiDateTime,
@@ -57,5 +58,40 @@ describe('daysFromNow', () => {
   it('按天数偏移', () => {
     const from = new Date('2026-11-24T00:00:00Z');
     expect(daysFromNow(7, from).toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+});
+
+describe('CodeService', () => {
+  it('在调用方事务客户端内原子递增当日序列', async () => {
+    const tx = {
+      dailySequence: {
+        upsert: vi.fn(async () => ({ value: 7 })),
+      },
+    };
+    const codes = new CodeService({ dailySequence: tx.dailySequence } as never);
+    const date = new Date('2026-11-24T17:00:00Z');
+
+    await expect(codes.next('INQ', tx as never, date)).resolves.toBe(
+      'INQ-20261125-0007',
+    );
+    expect(tx.dailySequence.upsert).toHaveBeenCalledWith({
+      where: { prefix_day: { prefix: 'INQ', day: '20261125' } },
+      create: { prefix: 'INQ', day: '20261125', value: 1 },
+      update: { value: { increment: 1 } },
+      select: { value: true },
+    });
+  });
+
+  it('序列初始化唯一冲突时重试原子递增', async () => {
+    const upsert = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'P2002' })
+      .mockResolvedValueOnce({ value: 2 });
+    const codes = new CodeService({ dailySequence: { upsert } } as never);
+
+    await expect(
+      codes.next('ORD', undefined, new Date('2026-11-24T02:00:00Z')),
+    ).resolves.toBe('ORD-20261124-0002');
+    expect(upsert).toHaveBeenCalledTimes(2);
   });
 });

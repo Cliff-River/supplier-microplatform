@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { AppException } from '../errors/app.exception.js';
@@ -32,7 +33,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
-    const request = ctx.getRequest<Request & { requestId?: string }>();
+    const request = ctx.getRequest<
+      Request & {
+        requestId?: string;
+        requestStartedAt?: number;
+        authUser?: { id: string };
+      }
+    >();
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code: ErrorCodeValue = ErrorCode.INTERNAL_ERROR;
@@ -83,19 +90,39 @@ export class AllExceptionsFilter implements ExceptionFilter {
           code = ErrorCode.INVALID_STATE;
           message = '数据已存在，请勿重复提交';
         }
-      } else {
-        this.logger.error(
-          exception instanceof Error ? exception.stack : String(exception),
-        );
+      } else if (prismaError?.code === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        code = ErrorCode.NOT_FOUND;
+        message = '请求的数据不存在或已被删除';
+      } else if (prismaError?.code === 'P2034') {
+        status = HttpStatus.CONFLICT;
+        code = ErrorCode.INVALID_STATE;
+        message = '数据已被其他请求修改，请重试';
+      } else if (prismaError?.code === 'P2003') {
+        status = HttpStatus.CONFLICT;
+        code = ErrorCode.INVALID_STATE;
+        message = '关联数据状态已变化，请刷新后重试';
       }
     }
 
-    const requestId =
-      request.requestId ?? `req_${Math.random().toString(36).slice(2, 12)}`;
+    const requestId = request.requestId ?? randomUUID();
+    const durationMs = request.requestStartedAt
+      ? Date.now() - request.requestStartedAt
+      : null;
+    response.setHeader('x-request-id', requestId);
 
     if (status >= 500) {
       this.logger.error(
-        `[${requestId}] ${request.method} ${request.url} -> ${status}`,
+        JSON.stringify({
+          requestId,
+          method: request.method,
+          path: request.originalUrl.split('?')[0],
+          status,
+          durationMs,
+          actorId: request.authUser?.id ?? null,
+          error: exception instanceof Error ? exception.message : String(exception),
+        }),
+        exception instanceof Error ? exception.stack : undefined,
       );
     }
 

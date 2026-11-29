@@ -9,6 +9,7 @@ import {
   type AttachmentRow,
 } from "@/components/attachments/attachments";
 import { PageHeader } from "@/components/ui/page-header";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   StatusChip,
   inquiryStatusMeta,
@@ -110,6 +111,7 @@ export function InquiryDetailClient({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showReopen, setShowReopen] = useState(false);
@@ -286,10 +288,12 @@ export function InquiryDetailClient({
                   className={dangerButtonClass}
                   disabled={deleteMutation.isPending}
                   onClick={() => {
-                    if (!window.confirm("删除后不可恢复，确认删除该草稿询价项？")) {
-                      return;
-                    }
-                    deleteMutation.mutate();
+                    void confirm({
+                      title: "删除草稿询价",
+                      description: "删除后不可恢复，确认删除该草稿询价项？",
+                      confirmLabel: "删除草稿",
+                      action: () => deleteMutation.mutateAsync(),
+                    });
                   }}
                 >
                   删除草稿
@@ -336,9 +340,13 @@ export function InquiryDetailClient({
                   className={dangerButtonClass}
                   disabled={actionMutation.isPending}
                   onClick={() => {
-                    if (!window.confirm("作废后不可恢复，确认作废？")) return;
                     setError(null);
-                    actionMutation.mutate("cancel");
+                    void confirm({
+                      title: "作废询价",
+                      description: "作废后不可恢复，确认作废？",
+                      confirmLabel: "作废询价",
+                      action: () => actionMutation.mutateAsync("cancel"),
+                    });
                   }}
                 >
                   作废
@@ -354,7 +362,7 @@ export function InquiryDetailClient({
           {notice}
         </div>
       ) : null}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? <p className={errorClass} role="alert">{error}</p> : null}
 
       {showReopen ? (
         <section className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
@@ -413,7 +421,7 @@ export function InquiryDetailClient({
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-xs text-slate-400">数量</dt>
-              <dd className="mt-1 text-slate-800">
+              <dd className="mt-1 tabular-nums text-slate-800">
                 {formatNumber(inquiry.quantity)} {inquiry.unit}
               </dd>
             </div>
@@ -616,15 +624,15 @@ export function InquiryDetailClient({
                             className={smallButtonClass}
                             disabled={awardMutation.isPending}
                             onClick={() => {
-                              if (
-                                !window.confirm(
-                                  `确认选定「${quote.supplier.name}」并生成订单？选标后不可撤销。`,
-                                )
-                              ) {
-                                return;
-                              }
                               setError(null);
-                              awardMutation.mutate(quote.supplierId);
+                              void confirm({
+                                title: "选定报价并生成订单",
+                                description: `确认选定「${quote.supplier.name}」并生成订单？选标后不可撤销。`,
+                                confirmLabel: "选定并生成订单",
+                                tone: "primary",
+                                action: () =>
+                                  awardMutation.mutateAsync(quote.supplierId),
+                              });
                             }}
                           >
                             选定并生成订单
@@ -655,6 +663,7 @@ export function InquiryDetailClient({
           </div>
         ) : null}
       </section>
+      {confirmDialog}
     </div>
   );
 }

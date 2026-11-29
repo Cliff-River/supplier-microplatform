@@ -144,6 +144,10 @@ export function SupplierForm({
     });
   }, [initial, reset]);
 
+  useEffect(() => {
+    if (serverError) document.getElementById("supplier-form-server-error")?.focus();
+  }, [serverError]);
+
   const directory = useQuery({
     queryKey: ["internal-directory"],
     queryFn: () => apiFetch<DirectoryUser[]>("/internal-users"),
@@ -178,9 +182,15 @@ export function SupplierForm({
             <input
               id="supplier-name"
               className={`${inputClass} mt-1`}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? "supplier-name-error" : undefined}
               {...register("name")}
             />
-            {errors.name ? <p className={errorClass}>{errors.name.message}</p> : null}
+            {errors.name ? (
+              <p id="supplier-name-error" role="alert" className={errorClass}>
+                {errors.name.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -192,9 +202,15 @@ export function SupplierForm({
                 id="supplier-code"
                 className={`${inputClass} mt-1`}
                 placeholder={mode === "create" ? "留空自动生成" : undefined}
+                aria-invalid={Boolean(errors.code)}
+                aria-describedby={errors.code ? "supplier-code-error" : undefined}
                 {...register("code")}
               />
-              {errors.code ? <p className={errorClass}>{errors.code.message}</p> : null}
+              {errors.code ? (
+                <p id="supplier-code-error" role="alert" className={errorClass}>
+                  {errors.code.message}
+                </p>
+              ) : null}
             </div>
             <div>
               <label className={labelClass} htmlFor="supplier-short">
@@ -203,8 +219,15 @@ export function SupplierForm({
               <input
                 id="supplier-short"
                 className={`${inputClass} mt-1`}
+                aria-invalid={Boolean(errors.shortName)}
+                aria-describedby={errors.shortName ? "supplier-short-error" : undefined}
                 {...register("shortName")}
               />
+              {errors.shortName ? (
+                <p id="supplier-short-error" role="alert" className={errorClass}>
+                  {errors.shortName.message}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -216,8 +239,15 @@ export function SupplierForm({
               <input
                 id="supplier-category"
                 className={`${inputClass} mt-1`}
+                aria-invalid={Boolean(errors.category)}
+                aria-describedby={errors.category ? "supplier-category-error" : undefined}
                 {...register("category")}
               />
+              {errors.category ? (
+                <p id="supplier-category-error" role="alert" className={errorClass}>
+                  {errors.category.message}
+                </p>
+              ) : null}
             </div>
             <div>
               <label className={labelClass} htmlFor="supplier-tax">
@@ -226,8 +256,15 @@ export function SupplierForm({
               <input
                 id="supplier-tax"
                 className={`${inputClass} mt-1`}
+                aria-invalid={Boolean(errors.taxId)}
+                aria-describedby={errors.taxId ? "supplier-tax-error" : undefined}
                 {...register("taxId")}
               />
+              {errors.taxId ? (
+                <p id="supplier-tax-error" role="alert" className={errorClass}>
+                  {errors.taxId.message}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -239,8 +276,15 @@ export function SupplierForm({
               <input
                 id="supplier-address"
                 className={`${inputClass} mt-1`}
+                aria-invalid={Boolean(errors.address)}
+                aria-describedby={errors.address ? "supplier-address-error" : undefined}
                 {...register("address")}
               />
+              {errors.address ? (
+                <p id="supplier-address-error" role="alert" className={errorClass}>
+                  {errors.address.message}
+                </p>
+              ) : null}
             </div>
             <div>
               <label className={labelClass} htmlFor="supplier-website">
@@ -250,8 +294,15 @@ export function SupplierForm({
                 id="supplier-website"
                 className={`${inputClass} mt-1`}
                 placeholder="https://"
+                aria-invalid={Boolean(errors.website)}
+                aria-describedby={errors.website ? "supplier-website-error" : undefined}
                 {...register("website")}
               />
+              {errors.website ? (
+                <p id="supplier-website-error" role="alert" className={errorClass}>
+                  {errors.website.message}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -263,8 +314,15 @@ export function SupplierForm({
               id="supplier-remark"
               rows={3}
               className={`${inputClass} mt-1`}
+              aria-invalid={Boolean(errors.remark)}
+              aria-describedby={errors.remark ? "supplier-remark-error" : undefined}
               {...register("remark")}
             />
+            {errors.remark ? (
+              <p id="supplier-remark-error" role="alert" className={errorClass}>
+                {errors.remark.message}
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -286,7 +344,14 @@ export function SupplierForm({
           </div>
 
           {visibilityScope === "SPECIFIED" ? (
-            <div className="rounded-xl border border-slate-200 p-3">
+            <div
+              className="rounded-xl border border-slate-200 p-3"
+              role="group"
+              aria-label="指定可见用户"
+              aria-describedby={
+                errors.visibilityUserIds ? "visibility-users-error" : undefined
+              }
+            >
               <p className={hintClass}>
                 选择可见的内部用户（创建者与管理员始终可见）。
               </p>
@@ -303,6 +368,7 @@ export function SupplierForm({
                     >
                       <input
                         type="checkbox"
+                        aria-invalid={Boolean(errors.visibilityUserIds)}
                         checked={selectedUsers.includes(user.id)}
                         onChange={() => toggleUser(user.id)}
                       />
@@ -313,7 +379,9 @@ export function SupplierForm({
                 )}
               </div>
               {errors.visibilityUserIds ? (
-                <p className={errorClass}>{errors.visibilityUserIds.message}</p>
+                <p id="visibility-users-error" role="alert" className={errorClass}>
+                  {errors.visibilityUserIds.message}
+                </p>
               ) : null}
             </div>
           ) : null}
@@ -334,10 +402,14 @@ export function SupplierForm({
                   <input
                     id="account-name"
                     className={`${inputClass} mt-1`}
+                    aria-invalid={Boolean(errors.accountName)}
+                    aria-describedby={errors.accountName ? "account-name-error" : undefined}
                     {...register("accountName")}
                   />
                   {errors.accountName ? (
-                    <p className={errorClass}>{errors.accountName.message}</p>
+                    <p id="account-name-error" role="alert" className={errorClass}>
+                      {errors.accountName.message}
+                    </p>
                   ) : null}
                 </div>
                 <div>
@@ -347,10 +419,17 @@ export function SupplierForm({
                   <input
                     id="account-username"
                     className={`${inputClass} mt-1`}
+                    spellCheck={false}
+                    aria-invalid={Boolean(errors.accountUsername)}
+                    aria-describedby={
+                      errors.accountUsername ? "account-username-error" : undefined
+                    }
                     {...register("accountUsername")}
                   />
                   {errors.accountUsername ? (
-                    <p className={errorClass}>{errors.accountUsername.message}</p>
+                    <p id="account-username-error" role="alert" className={errorClass}>
+                      {errors.accountUsername.message}
+                    </p>
                   ) : null}
                 </div>
                 <div>
@@ -361,10 +440,17 @@ export function SupplierForm({
                     id="account-email"
                     type="email"
                     className={`${inputClass} mt-1`}
+                    spellCheck={false}
+                    aria-invalid={Boolean(errors.accountEmail)}
+                    aria-describedby={
+                      errors.accountEmail ? "account-email-error" : undefined
+                    }
                     {...register("accountEmail")}
                   />
                   {errors.accountEmail ? (
-                    <p className={errorClass}>{errors.accountEmail.message}</p>
+                    <p id="account-email-error" role="alert" className={errorClass}>
+                      {errors.accountEmail.message}
+                    </p>
                   ) : null}
                 </div>
                 <div>
@@ -393,7 +479,12 @@ export function SupplierForm({
         ) : null}
 
         {serverError ? (
-          <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-600">
+          <p
+            id="supplier-form-server-error"
+            role="alert"
+            tabIndex={-1}
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 outline-none"
+          >
             {serverError}
           </p>
         ) : null}

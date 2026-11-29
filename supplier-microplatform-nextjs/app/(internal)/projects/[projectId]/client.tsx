@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   StatusChip,
   contractStatusMeta,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/form";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
+import { useUrlParams } from "@/lib/use-url-params";
 
 interface InquiryRow {
   id: string;
@@ -100,7 +102,12 @@ type TabKey = (typeof tabs)[number]["key"];
 
 export function ProjectDetailClient({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TabKey>("inquiries");
+  const { searchParams, updateParams } = useUrlParams();
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const requestedTab = searchParams.get("tab");
+  const tab: TabKey = tabs.some((item) => item.key === requestedTab)
+    ? (requestedTab as TabKey)
+    : "inquiries";
   const [actionError, setActionError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
@@ -165,9 +172,13 @@ export function ProjectDetailClient({ projectId }: { projectId: string }) {
                 className={dangerButtonClass}
                 disabled={archiveMutation.isPending}
                 onClick={() => {
-                  if (!window.confirm("归档后项目将只读，确认归档？")) return;
                   setActionError(null);
-                  archiveMutation.mutate();
+                  void confirm({
+                    title: "归档项目",
+                    description: "归档后项目将只读，确认归档？",
+                    confirmLabel: "归档项目",
+                    action: () => archiveMutation.mutateAsync(),
+                  });
                 }}
               >
                 归档项目
@@ -184,7 +195,7 @@ export function ProjectDetailClient({ projectId }: { projectId: string }) {
       ) : null}
 
       {actionError ? (
-        <p className="text-sm text-red-600">{actionError}</p>
+        <p className="text-sm text-red-600" role="alert">{actionError}</p>
       ) : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -239,7 +250,10 @@ export function ProjectDetailClient({ projectId }: { projectId: string }) {
                   ? "border-b-2 border-blue-600 font-medium text-blue-700"
                   : "text-slate-500 hover:text-slate-800"
               }`}
-              onClick={() => setTab(item.key)}
+              onClick={() =>
+                updateParams({ tab: item.key === "inquiries" ? null : item.key })
+              }
+              aria-current={tab === item.key ? "page" : undefined}
             >
               {item.label}
             </button>
@@ -500,6 +514,7 @@ export function ProjectDetailClient({ projectId }: { projectId: string }) {
         最后更新：{formatDateTime(project.updatedAt)}
         {project.canManage ? " · 您是该项目的管理者" : null}
       </div>
+      {confirmDialog}
     </div>
   );
 }

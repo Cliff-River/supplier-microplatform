@@ -99,6 +99,7 @@ enum AuditActorType {
 
 enum MailStatus {
   PENDING
+  PROCESSING
   SENT
   FAILED
 }
@@ -142,6 +143,7 @@ model InternalSession {
   user InternalUser @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
   @@map("internal_session")
 }
 
@@ -220,6 +222,7 @@ model SupplierSession {
   user SupplierUser @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
   @@map("supplier_session")
 }
 
@@ -254,6 +257,24 @@ model SupplierVerification {
 
   @@index([identifier])
   @@map("supplier_verification")
+}
+
+model RateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt @db.BigInt
+
+  @@map("rate_limit")
+}
+
+model DailySequence {
+  prefix String
+  day    String @db.Char(8)
+  value  Int    @default(0)
+
+  @@id([prefix, day])
+  @@map("daily_sequence")
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +390,7 @@ model Inquiry {
 
   @@index([projectId, status])
   @@index([status, deadline])
+  @@index([createdByUserId])
   @@map("inquiry")
 }
 
@@ -393,9 +415,12 @@ model Quote {
   id           String    @id @default(cuid())
   inquiryId    String
   supplierId   String
-  unitPrice    Decimal   @db.Decimal(16, 2)
-  totalPrice   Decimal   @db.Decimal(16, 2)
-  currency     String    @default("CNY")
+  unitPrice              Decimal   @db.Decimal(16, 2)
+  totalPrice             Decimal   @db.Decimal(16, 2)
+  quantitySnapshot       Decimal?  @db.Decimal(14, 3)
+  unitSnapshot           String?
+  calculationRuleVersion Int       @default(1)
+  currency               String    @default("CNY")
   deliveryDays Int?
   validUntil   DateTime? @db.Date
   note         String?
@@ -437,6 +462,7 @@ model Order {
 
   @@index([supplierId, status])
   @@index([projectId])
+  @@index([createdByUserId])
   @@map("order")
 }
 
@@ -522,6 +548,7 @@ model Attachment {
   expiresAt      DateTime?
 
   @@index([scope, scopeId])
+  @@index([expiresAt])
   @@map("attachment")
 }
 
@@ -543,26 +570,32 @@ model AuditLog {
   @@index([targetType, targetId])
   @@index([actorType, actorId])
   @@index([createdAt])
+  @@index([action, createdAt])
   @@map("audit_log")
 }
 
 model MailLog {
-  id          String     @id @default(cuid())
-  templateKey String
-  toEmails    String
-  ccEmails    String?
-  subject     String
-  status      MailStatus @default(PENDING)
-  attempts    Int        @default(0)
-  error       String?
-  relatedType String?
-  relatedId   String?
-  payload     Json?
-  createdAt   DateTime   @default(now())
-  sentAt      DateTime?
+  id            String     @id @default(cuid())
+  templateKey   String
+  toEmails      String
+  ccEmails      String?
+  subject       String
+  status        MailStatus @default(PENDING)
+  attempts      Int        @default(0)
+  error         String?
+  nextAttemptAt DateTime?  @default(now())
+  lockedAt      DateTime?
+  relatedType   String?
+  relatedId     String?
+  payload       Json?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  sentAt        DateTime?
 
   @@index([status, createdAt])
+  @@index([status, nextAttemptAt])
   @@index([relatedType, relatedId])
+  @@index([templateKey, createdAt])
   @@map("mail_log")
 }
 

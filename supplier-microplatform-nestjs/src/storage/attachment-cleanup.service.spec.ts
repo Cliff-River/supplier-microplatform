@@ -22,11 +22,18 @@ function createService(options?: {
     attachment: { findMany },
     auditLog: { deleteMany },
   };
+  const locks = {
+    runExclusive: vi.fn(async (_key: number, task: () => Promise<unknown>) => ({
+      acquired: true,
+      value: await task(),
+    })),
+  };
   const service = new AttachmentCleanupService(
     prisma as unknown as PrismaService,
     { remove } as unknown as StorageService,
+    locks as never,
   );
-  return { service, findMany, deleteMany, remove };
+  return { service, findMany, deleteMany, remove, locks };
 }
 
 describe('AttachmentCleanupService.cleanupTempAttachments', () => {
@@ -47,8 +54,24 @@ describe('AttachmentCleanupService.cleanupTempAttachments', () => {
       { createdAt: { lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
       { expiresAt: { lt: now } },
     ]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 500,
+      }),
+    );
     expect(remove).toHaveBeenCalledWith('a1');
     expect(remove).toHaveBeenCalledWith('a2');
+  });
+
+  it('未获得数据库锁时跳过清理', async () => {
+    const { service, findMany, remove, locks } = createService({
+      attachments: [{ id: 'a1' }],
+    });
+    locks.runExclusive.mockResolvedValueOnce({ acquired: false });
+    await expect(service.cleanupTempAttachments()).resolves.toBe(0);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('没有可清理附件时返回 0', async () => {

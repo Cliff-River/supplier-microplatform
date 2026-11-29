@@ -70,7 +70,6 @@ interface SupplierInquiryDetail {
 
 interface QuoteFormState {
   unitPrice: string;
-  totalPrice: string;
   deliveryDays: string;
   validUntil: string;
   note: string;
@@ -101,7 +100,6 @@ export function SupplierInquiryDetailClient({
     (inquiry
       ? {
           unitPrice: inquiry.myQuote ? String(inquiry.myQuote.unitPrice) : "",
-          totalPrice: inquiry.myQuote ? String(inquiry.myQuote.totalPrice) : "",
           deliveryDays:
             inquiry.myQuote?.deliveryDays !== null &&
             inquiry.myQuote?.deliveryDays !== undefined
@@ -114,7 +112,6 @@ export function SupplierInquiryDetailClient({
         }
       : {
           unitPrice: "",
-          totalPrice: "",
           deliveryDays: "",
           validUntil: "",
           note: "",
@@ -130,9 +127,6 @@ export function SupplierInquiryDetailClient({
         method: "PUT",
         body: JSON.stringify({
           unitPrice: Number(currentForm.unitPrice),
-          totalPrice: currentForm.totalPrice
-            ? Number(currentForm.totalPrice)
-            : undefined,
           deliveryDays: currentForm.deliveryDays
             ? Number(currentForm.deliveryDays)
             : null,
@@ -172,6 +166,14 @@ export function SupplierInquiryDetailClient({
   }
 
   const meta = inquiryStatusMeta[inquiry.status];
+  const unitPrice = Number(currentForm.unitPrice);
+  const quantity = Number(inquiry.quantity);
+  const calculatedTotal =
+    currentForm.unitPrice !== "" &&
+    Number.isFinite(unitPrice) &&
+    Number.isFinite(quantity)
+      ? (quantity * unitPrice).toFixed(2)
+      : "";
 
   return (
     <div className="space-y-6">
@@ -190,13 +192,13 @@ export function SupplierInquiryDetailClient({
           {notice}
         </div>
       ) : null}
-      {error ? <p className={errorClass}>{error}</p> : null}
+      {error ? <p className={errorClass} role="alert" tabIndex={-1}>{error}</p> : null}
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
           <div className="flex flex-wrap items-center gap-3">
             {meta ? <StatusChip tone={meta.tone}>{meta.label}</StatusChip> : null}
-            <span className="text-sm text-slate-500">
+            <span className="text-sm tabular-nums text-slate-500">
               需求 {formatNumber(inquiry.quantity)}
               {inquiry.unit}
             </span>
@@ -325,19 +327,19 @@ export function SupplierInquiryDetailClient({
               </div>
               <div>
                 <label className={labelClass} htmlFor="quote-total-price">
-                  含税总价（元，留空自动计算）
+                  含税总价（元，自动计算）
                 </label>
                 <input
                   id="quote-total-price"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
+                  readOnly
                   className={`${inputClass} mt-1`}
-                  value={currentForm.totalPrice}
-                  onChange={(event) =>
-                    updateForm({ totalPrice: event.target.value })
-                  }
+                  value={calculatedTotal}
+                  placeholder="填写单价后自动计算"
                 />
+                <p className="mt-1 text-xs text-slate-400">
+                  仅作预览，最终以服务端计算为准。
+                </p>
               </div>
               <div>
                 <label className={labelClass} htmlFor="quote-delivery">

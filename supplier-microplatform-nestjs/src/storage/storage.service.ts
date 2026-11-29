@@ -2,9 +2,10 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
-import { HttpStatus, Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ENV, type Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { AppException } from '../common/errors/app.exception.js';
 import { ErrorCode } from '../common/errors/error-codes.js';
 import { shanghaiDateStamp } from '../common/utils/codes.js';
@@ -12,6 +13,13 @@ import { shanghaiDateStamp } from '../common/utils/codes.js';
 export interface Uploader {
   type: 'INTERNAL' | 'SUPPLIER';
   id: string;
+}
+
+type StorageClient = Prisma.TransactionClient | PrismaService;
+
+export interface FileSignatureContext {
+  userId: string;
+  purpose?: string;
 }
 
 export interface SaveFileOptions {
@@ -81,8 +89,43 @@ function assertAllowedUpload(fileName: string, mimeType: string): void {
   }
 }
 
+function startsWith(buffer: Buffer, signature: number[]): boolean {
+  return (
+    buffer.length >= signature.length &&
+    signature.every((byte, index) => buffer[index] === byte)
+  );
+}
+
+/** 使用内置魔数校验真实内容，拒绝仅修改扩展名或 MIME 的伪文件。 */
+export function assertFileMagic(fileName: string, buffer: Buffer): void {
+  const extension = extname(fileName).toLowerCase();
+  let valid = false;
+  if (extension === '.pdf') {
+    valid = startsWith(buffer, [0x25, 0x50, 0x44, 0x46, 0x2d]);
+  } else if (extension === '.docx' || extension === '.xlsx') {
+    valid =
+      startsWith(buffer, [0x50, 0x4b, 0x03, 0x04]) ||
+      startsWith(buffer, [0x50, 0x4b, 0x05, 0x06]) ||
+      startsWith(buffer, [0x50, 0x4b, 0x07, 0x08]);
+  } else if (extension === '.doc' || extension === '.xls') {
+    valid = startsWith(buffer, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  } else if (extension === '.jpg' || extension === '.jpeg') {
+    valid = startsWith(buffer, [0xff, 0xd8, 0xff]);
+  } else if (extension === '.png') {
+    valid = startsWith(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  }
+  if (!valid) {
+    throw new AppException(
+      ErrorCode.FILE_TYPE_NOT_ALLOWED,
+      '文件内容与扩展名不匹配',
+      HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    );
+  }
+}
+
 @Injectable()
 export class StorageService implements OnModuleInit {
+  private readonly logger = new Logger(StorageService.name);
   private readonly root: string;
   private readonly signingSecret: string;
 
@@ -112,6 +155,7 @@ export class StorageService implements OnModuleInit {
     }
     const fileName = sanitizeFileName(file.originalname);
     assertAllowedUpload(fileName, file.mimetype || '');
+    assertFileMagic(fileName, file.buffer);
     const now = new Date();
     const stamp = shanghaiDateStamp(now);
     const dir = join(stamp.slice(0, 4), stamp.slice(4, 6));
@@ -121,24 +165,37 @@ export class StorageService implements OnModuleInit {
     const storageKey = join(dir, `${randomUUID()}${extension}`);
     await writeFile(join(this.root, storageKey), file.buffer);
 
-    return this.prisma.attachment.create({
-      data: {
-        scope: options.scope ?? 'TEMP',
-        scopeId: options.scopeId ?? null,
-        kind: options.kind ?? 'GENERAL',
-        fileName,
-        mimeType: file.mimetype || 'application/octet-stream',
-        size: file.size,
-        storageKey,
-        uploadedByType: uploader.type,
-        uploadedById: uploader.id,
-        expiresAt:
-          options.expiresAt ??
-          (options.scope && options.scope !== 'TEMP'
-            ? null
-            : new Date(now.getTime() + 24 * 60 * 60 * 1000)),
-      },
-    });
+    try {
+      return await this.prisma.attachment.create({
+        data: {
+          scope: options.scope ?? 'TEMP',
+          scopeId: options.scopeId ?? null,
+          kind: options.kind ?? 'GENERAL',
+          fileName,
+          mimeType: file.mimetype || 'application/octet-stream',
+          size: file.size,
+          storageKey,
+          uploadedByType: uploader.type,
+          uploadedById: uploader.id,
+          expiresAt:
+            options.expiresAt ??
+            (options.scope && options.scope !== 'TEMP'
+              ? null
+              : new Date(now.getTime() + 24 * 60 * 60 * 1000)),
+        },
+      });
+    } catch (error) {
+      try {
+        await unlink(join(this.root, storageKey));
+      } catch (cleanupError) {
+        this.logger.error(
+          `附件记录创建失败后清理磁盘失败 ${storageKey}: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        );
+      }
+      throw error;
+    }
   }
 
   async remove(attachmentId: string): Promise<void> {
@@ -178,18 +235,26 @@ export class StorageService implements OnModuleInit {
     return join(this.root, storageKey);
   }
 
-  sign(attachmentId: string, expiresAtSeconds: number): string {
+  private sign(
+    attachmentId: string,
+    expiresAtSeconds: number,
+    context?: FileSignatureContext,
+  ): string {
+    const subject = context
+      ? `${context.userId}.${context.purpose ?? 'download'}`
+      : 'legacy';
     return createHmac('sha256', this.signingSecret)
-      .update(`${attachmentId}.${expiresAtSeconds}`)
+      .update(`${attachmentId}.${expiresAtSeconds}.${subject}`)
       .digest('hex');
   }
 
   createSignedUrl(
     attachmentId: string,
     ttlSeconds = 300,
+    context?: FileSignatureContext,
   ): { url: string; expiresAt: number } {
     const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
-    const signature = this.sign(attachmentId, expiresAt);
+    const signature = this.sign(attachmentId, expiresAt, context);
     return {
       url: `/api/files/${attachmentId}/download?expires=${expiresAt}&signature=${signature}`,
       expiresAt,
@@ -200,19 +265,17 @@ export class StorageService implements OnModuleInit {
     attachmentId: string,
     expires: number,
     signature: string,
+    context?: FileSignatureContext,
   ): boolean {
     if (!Number.isFinite(expires) || expires * 1000 < Date.now()) {
       return false;
     }
-    const expected = Buffer.from(this.sign(attachmentId, expires));
+    const expected = Buffer.from(this.sign(attachmentId, expires, context));
     const received = Buffer.from(signature ?? '');
     if (expected.length !== received.length) {
       return false;
     }
-    if (!timingSafeEqual(expected, received)) {
-      return false;
-    }
-    return true;
+    return timingSafeEqual(expected, received);
   }
 
   async bind(
@@ -221,12 +284,20 @@ export class StorageService implements OnModuleInit {
     scopeId: string,
     kind: SaveFileOptions['kind'],
     uploader: Uploader,
+    client: StorageClient = this.prisma,
   ): Promise<void> {
-    if (attachmentIds.length === 0) return;
-    const attachments = await this.prisma.attachment.findMany({
-      where: { id: { in: attachmentIds } },
+    const ids = [...new Set(attachmentIds)];
+    if (ids.length === 0) return;
+    const attachments = await client.attachment.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        scope: true,
+        uploadedByType: true,
+        uploadedById: true,
+      },
     });
-    if (attachments.length !== new Set(attachmentIds).size) {
+    if (attachments.length !== ids.length) {
       throw AppException.notFound('附件不存在');
     }
     for (const attachment of attachments) {
@@ -240,8 +311,13 @@ export class StorageService implements OnModuleInit {
         throw AppException.invalidState('附件已被使用');
       }
     }
-    await this.prisma.attachment.updateMany({
-      where: { id: { in: attachmentIds } },
+    const result = await client.attachment.updateMany({
+      where: {
+        id: { in: ids },
+        scope: 'TEMP',
+        uploadedByType: uploader.type,
+        uploadedById: uploader.id,
+      },
       data: {
         scope,
         scopeId,
@@ -249,6 +325,9 @@ export class StorageService implements OnModuleInit {
         expiresAt: null,
       },
     });
+    if (result.count !== ids.length) {
+      throw AppException.invalidState('附件已被使用或绑定状态发生变化');
+    }
   }
 
   async canAccess(
@@ -257,32 +336,69 @@ export class StorageService implements OnModuleInit {
   ): Promise<boolean> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { id: attachmentId },
+      select: {
+        scope: true,
+        scopeId: true,
+        uploadedByType: true,
+        uploadedById: true,
+      },
     });
     if (!attachment) return false;
-    if (attachment.uploadedByType === 'INTERNAL' && user.kind === 'INTERNAL') {
-      return true;
-    }
-    if (
-      attachment.uploadedByType === user.kind &&
-      attachment.uploadedById === user.id
-    ) {
-      return true;
-    }
-    // 内部用户共享查看全部业务数据，可访问任意已绑定业务的附件；
-    // 临时附件仍只允许上传者本人访问。
-    if (user.kind === 'INTERNAL') {
-      return attachment.scope !== 'TEMP';
-    }
-    if (attachment.uploadedByType === 'SUPPLIER' && user.kind === 'SUPPLIER') {
-      const uploader = await this.prisma.supplierUser.findUnique({
-        where: { id: attachment.uploadedById },
-        select: { supplierId: true },
-      });
-      return Boolean(
-        uploader && user.supplierId && uploader.supplierId === user.supplierId,
+
+    if (attachment.scope === 'TEMP') {
+      return (
+        attachment.uploadedByType === user.kind &&
+        attachment.uploadedById === user.id
       );
     }
-    return false;
+    if (user.kind === 'INTERNAL') return true;
+    if (!user.supplierId) return false;
+
+    if (attachment.scope === 'INQUIRY') {
+      if (!attachment.scopeId) return false;
+      const invitation = await this.prisma.inquirySupplier.findUnique({
+        where: {
+          inquiryId_supplierId: {
+            inquiryId: attachment.scopeId,
+            supplierId: user.supplierId,
+          },
+        },
+        select: { id: true },
+      });
+      return invitation !== null;
+    }
+    if (attachment.scope === 'CONTRACT') {
+      if (!attachment.scopeId) return false;
+      const contract = await this.prisma.contract.findUnique({
+        where: { id: attachment.scopeId },
+        select: { order: { select: { supplierId: true } } },
+      });
+      return contract?.order.supplierId === user.supplierId;
+    }
+    if (attachment.scope === 'ORDER') {
+      if (!attachment.scopeId) return false;
+      const order = await this.prisma.order.findUnique({
+        where: { id: attachment.scopeId },
+        select: { supplierId: true },
+      });
+      return order?.supplierId === user.supplierId;
+    }
+    if (attachment.scope === 'INVOICE') {
+      if (!attachment.scopeId) return false;
+      const invoice = await this.prisma.invoice.findUnique({
+        where: { id: attachment.scopeId },
+        select: { order: { select: { supplierId: true } } },
+      });
+      return invoice?.order.supplierId === user.supplierId;
+    }
+
+    if (attachment.uploadedByType !== 'SUPPLIER') return false;
+    if (attachment.uploadedById === user.id) return true;
+    const uploader = await this.prisma.supplierUser.findUnique({
+      where: { id: attachment.uploadedById },
+      select: { supplierId: true },
+    });
+    return uploader?.supplierId === user.supplierId;
   }
 
   async getOrThrow(attachmentId: string) {
@@ -299,8 +415,9 @@ export class StorageService implements OnModuleInit {
     attachmentId: string,
     expires: number,
     signature: string,
+    context?: FileSignatureContext,
   ): void {
-    if (!this.verifySignature(attachmentId, expires, signature)) {
+    if (!this.verifySignature(attachmentId, expires, signature, context)) {
       throw new AppException(
         ErrorCode.INVALID_FILE_SIGNATURE,
         '下载链接无效或已过期',

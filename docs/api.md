@@ -15,6 +15,8 @@
 | 时间 | ISO 8601；展示时区 `Asia/Shanghai` |
 | 金额 | 字符串形式 Decimal |
 | 幂等 | 发送、关闭、选标、完成等状态操作重复调用返回业务错误，不产生重复数据 |
+| 请求追踪 | 可传 `X-Request-ID`（8～128 位字母数字及 `._-`）；非法值由服务端替换，响应头与错误包络一致 |
+| 安全响应头 | API 统一返回 CSP、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy` 与 `nosniff`；生产 HTTPS 增加 HSTS |
 
 ### 成功响应
 
@@ -59,14 +61,15 @@
 - 公开注册已关闭：`…/sign-up*` 返回 404。
 - 上述登录/找回/重置接口按 `IP + 路径` 限流：60 秒 10 次，超限 429 `TOO_MANY_REQUESTS`。
 - 测试发信 `POST /api/admin/mail/test` 按 IP 限流：60 秒 5 次，超限 429。
-- 停用账号无法建立新会话；已存在会话在业务请求时返回 403 `ACCOUNT_DISABLED`。
+- 会话有效期 8 小时、1 小时滑动更新；`change-password` 要求 15 分钟新鲜会话。前端 `get-session` 使用 60 秒签名 Cookie 缓存，业务守卫读取数据库会话，不延迟停用或撤销检查。
+- 停用账号无法建立新会话；已存在会话在业务请求时返回 403 `ACCOUNT_DISABLED`。供应商企业停用同样立即拒绝其账号会话。
 - `mustChangePassword=true` 时仅放行改密相关接口，其余返回 403 `PASSWORD_CHANGE_REQUIRED`。
 
 ## 3. 内部端接口
 
 | 分组 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- | --- |
-| 健康检查 | GET | `/api/health` | 公开 | 服务存活 |
+| 健康检查 | GET | `/api/health` | 公开 | 数据库、存储目录可写性与 SMTP 配置状态 |
 | 当前用户 | GET | `/api/me` | 内部 | 会话用户 + 业务资料 |
 | 当前用户 | PATCH | `/api/me` | 内部 | 修改姓名/手机 |
 | 工作台 | GET | `/api/dashboard` | 内部 | 工作台数据（兼容入口） |
@@ -142,14 +145,20 @@
 | 验收单 | POST | `/api/supplier/orders/:id/acceptance` | 上传可选验收单（订单未完成） |
 | 发票 | POST | `/api/supplier/orders/:id/invoices` | 提交发票与请款 |
 
+报价总价由服务端按询价数量 × 单价以十进制 half-up 规则保留两位小数；客户端可省略 `totalPrice`，提供时必须与计算结果一致。单价与总价必须是非负有限数值且不超出 `Decimal(16,2)`，币种由服务端白名单校验并统一大写，默认 `CNY`。修改报价可传 `expectedVersion` 做乐观锁，版本冲突返回 409；报价与附件绑定同一事务提交。
+
+邮件创建、询价邀请、报价通知与测试发信均先写入 `PENDING` 日志，再由后台任务投递；接口中的 `mailStatus` 或 `sent` 不表示 SMTP 已送达。邮件状态为 `PENDING / PROCESSING / SENT / FAILED`，自动重试最多 5 次；管理员人工重试会重置计数并返回本次投递结果。
+
 ## 5. 文件接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/files` | `multipart/form-data` 上传，返回 `{ id, fileName, size }`；初始为 TEMP。仅允许 PDF/JPG/PNG/Word/Excel，校验 MIME 与扩展名白名单，文件名自动清洗 |
-| POST | `/api/files/:id/access-token` | 校验会话与数据权限，返回 5 分钟有效签名 URL |
-| GET | `/api/files/:id/download?expires=…&signature=…` | 校验签名、会话与权限后流式下载 |
+| POST | `/api/files` | `multipart/form-data` 上传，返回 `{ id, fileName, size }`；初始为 TEMP。仅允许 PDF/JPG/PNG/Word/Excel，校验扩展名、MIME 与 PDF/ZIP/OLE2 文件头，文件名自动清洗 |
+| POST | `/api/files/:id/access-token` | 校验会话与数据权限，返回绑定接收者与下载用途的 5 分钟签名 URL |
+| GET | `/api/files/:id/download?expires=…&signature=…` | 校验签名、会话与权限后流式下载；响应含 `Cache-Control: private, no-store` 与 CSP sandbox |
 | DELETE | `/api/files/:id` | 仅上传者本人、未绑定业务的临时附件；删除数据库记录与磁盘文件 |
+
+读取权限：`TEMP` 仅上传者本人；内部用户可读已绑定附件；供应商对 `INQUIRY` 附件按受邀关系授权，对 `CONTRACT` / `ORDER` / `INVOICE` 附件按关联订单的 `supplierId` 授权，与上传者类型无关。其他供应商上传附件仅同企业可读，跨企业拒绝。
 
 ## 6. 错误码
 
@@ -185,6 +194,6 @@ curl -i http://localhost:3000/api/health
 
 # 登录后携带 Cookie 调用（示例）
 curl -i -c /tmp/cookies.txt -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"Admin12345"}' \
+  -d '{"username":"admin","password":"Admin12345678"}' \
   http://localhost:3000/api/auth/internal/sign-in/username
 ```

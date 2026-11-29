@@ -241,16 +241,17 @@ export class SuppliersController {
       throw AppException.validation('指定可见范围时至少选择 1 个用户');
     }
 
-    const code = body.code?.trim() || (await this.suppliers.generateCode());
-    const exists = await this.prisma.supplier.findUnique({
-      where: { code },
-      select: { id: true },
-    });
-    if (exists) {
-      throw AppException.invalidState('供应商编码已存在');
+    const requestedCode = body.code?.trim() || null;
+    if (requestedCode) {
+      const exists = await this.prisma.supplier.findUnique({
+        where: { code: requestedCode },
+        select: { id: true },
+      });
+      if (exists) throw AppException.invalidState('供应商编码已存在');
     }
 
     const supplier = await this.prisma.$transaction(async (tx) => {
+      const code = requestedCode ?? (await this.suppliers.generateCode(tx));
       const created = await tx.supplier.create({
         data: {
           code,
@@ -443,9 +444,9 @@ export class SuppliersController {
       }
     }
 
-    const updated = await this.prisma.supplier.update({
-      where: { id },
-      data: {
+    return this.suppliers.updateWithAccountCascade(
+      supplier,
+      {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.code !== undefined ? { code: body.code } : {}),
         ...(body.shortName !== undefined ? { shortName: body.shortName } : {}),
@@ -456,24 +457,9 @@ export class SuppliersController {
         ...(body.remark !== undefined ? { remark: body.remark } : {}),
         ...(body.status !== undefined ? { status: body.status } : {}),
       },
-    });
-
-    await this.audit.record({
-      action: 'supplier.updated',
-      targetType: 'supplier',
-      targetId: id,
-      summary: `更新供应商 ${updated.name}`,
-      actor: user,
+      user,
       request,
-      beforeData: {
-        name: supplier.name,
-        status: supplier.status,
-        code: supplier.code,
-      },
-      afterData: { name: updated.name, status: updated.status, code: updated.code },
-    });
-
-    return updated;
+    );
   }
 
   @Patch(':id/visibility')
@@ -608,41 +594,8 @@ export class SuppliersController {
       throw AppException.validation('仅可评价已报价或已选标的询价');
     }
 
-    const score = Number(
-      (
-        (body.quoteQuality + body.responseSpeed + body.serviceAttitude) /
-        3
-      ).toFixed(1),
-    );
-
-    const rating = await this.prisma.supplierRating.upsert({
-      where: {
-        supplierId_ratedByUserId_inquiryId: {
-          supplierId: id,
-          ratedByUserId: user.id,
-          inquiryId: body.inquiryId,
-        },
-      },
-      create: {
-        supplierId: id,
-        ratedByUserId: user.id,
-        inquiryId: body.inquiryId,
-        quoteQuality: body.quoteQuality,
-        responseSpeed: body.responseSpeed,
-        serviceAttitude: body.serviceAttitude,
-        score,
-        comment: body.comment ?? null,
-      },
-      update: {
-        quoteQuality: body.quoteQuality,
-        responseSpeed: body.responseSpeed,
-        serviceAttitude: body.serviceAttitude,
-        score,
-        comment: body.comment ?? null,
-      },
-    });
-
-    await this.suppliers.recalcRating(id);
+    const rating = await this.suppliers.createRating(id, user.id, body);
+    const score = Number(rating.score);
     await this.audit.record({
       action: 'supplier.rated',
       targetType: 'supplier',
@@ -743,7 +696,7 @@ export class SupplierAccountsController {
       throw AppException.notFound('账号不存在');
     }
     await this.suppliers.getManageableSupplier(account.supplierId, user);
-    await this.accounts.requestSupplierReset(account.email);
+    await this.accounts.requestSupplierReset(account.email, account.id);
     await this.audit.record({
       action: 'supplier_user.reset_password',
       targetType: 'supplier_user',

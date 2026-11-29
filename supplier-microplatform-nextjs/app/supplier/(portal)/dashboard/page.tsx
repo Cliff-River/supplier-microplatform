@@ -70,7 +70,7 @@ export default function SupplierDashboardPage() {
             className="rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-blue-200 hover:shadow-sm"
           >
             <p className="text-sm text-slate-500">{card.label}</p>
-            <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">
+            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
               {isLoading ? "…" : (data?.stats[card.key] ?? 0)}
             </p>
           </Link>
@@ -92,16 +92,19 @@ export default function SupplierDashboardPage() {
               <Link
                 key={order.id}
                 href={`/supplier/orders/${order.id}`}
-                className="flex items-center justify-between px-5 py-3 hover:bg-slate-50"
+                className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50"
               >
-                <div>
-                  <p className="text-sm font-medium text-slate-800">
+                <div className="min-w-0">
+                  <p
+                    className="truncate text-sm font-medium text-slate-800"
+                    title={order.project.name}
+                  >
                     {order.project.name}
                   </p>
-                  <p className="text-xs text-slate-400">{order.orderNo}</p>
+                  <p className="truncate text-xs text-slate-400">{order.orderNo}</p>
                 </div>
-                <div className="text-right">
-                  <p className="text-sm font-medium text-slate-800">
+                <div className="shrink-0 text-right">
+                  <p className="text-sm font-medium tabular-nums text-slate-800">
                     {formatMoney(order.amount, order.currency)}
                   </p>
                   <p className="text-xs text-slate-400">

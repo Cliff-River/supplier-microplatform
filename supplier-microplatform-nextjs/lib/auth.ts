@@ -1,5 +1,7 @@
 export type AuthKind = "internal" | "supplier";
 
+export const AUTH_CACHE_RESET_EVENT = "supplier-platform:auth-cache-reset";
+
 export interface SessionUser {
   id: string;
   name: string;
@@ -16,6 +18,12 @@ export interface Session {
   session?: { id: string; expiresAt: string };
 }
 
+export interface SignInResult {
+  user: SessionUser;
+  token?: string;
+  redirect?: boolean;
+}
+
 export class AuthError extends Error {
   constructor(
     message: string,
@@ -23,6 +31,12 @@ export class AuthError extends Error {
   ) {
     super(message);
     this.name = "AuthError";
+  }
+}
+
+function notifyCacheReset() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_CACHE_RESET_EVENT));
   }
 }
 
@@ -56,31 +70,40 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
-export function getSession(kind: AuthKind): Promise<Session | null> {
-  return fetch(`/api/auth/${kind}/get-session`, {
-    credentials: "include",
-    cache: "no-store",
-  })
-    .then(async (response) => {
-      if (!response.ok) return null;
-      const text = await response.text();
-      if (!text) return null;
-      const data = JSON.parse(text) as Session | null;
-      return data?.user ? data : null;
-    })
-    .catch(() => null);
+export async function getSession(
+  kind: AuthKind,
+  signal?: AbortSignal,
+): Promise<Session | null> {
+  try {
+    const response = await fetch(`/api/auth/${kind}/get-session`, {
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok) return null;
+    const text = await response.text();
+    if (!text) return null;
+    const data = JSON.parse(text) as Session | null;
+    return data?.user ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 export function signIn(
   kind: AuthKind,
   username: string,
   password: string,
-): Promise<unknown> {
+): Promise<SignInResult> {
   return post(`/api/auth/${kind}/sign-in/username`, { username, password });
 }
 
-export function signOut(kind: AuthKind): Promise<unknown> {
-  return post(`/api/auth/${kind}/sign-out`, {});
+export async function signOut(kind: AuthKind): Promise<unknown> {
+  try {
+    return await post(`/api/auth/${kind}/sign-out`, {});
+  } finally {
+    notifyCacheReset();
+  }
 }
 
 export function requestPasswordReset(
@@ -94,24 +117,31 @@ export function requestPasswordReset(
   });
 }
 
-export function resetPassword(
+export async function resetPassword(
   kind: AuthKind,
   token: string,
   newPassword: string,
 ): Promise<unknown> {
-  return post(`/api/auth/${kind}/reset-password`, { token, newPassword });
+  const result = await post(`/api/auth/${kind}/reset-password`, {
+    token,
+    newPassword,
+  });
+  notifyCacheReset();
+  return result;
 }
 
-export function changePassword(
+export async function changePassword(
   kind: AuthKind,
   currentPassword: string,
   newPassword: string,
 ): Promise<unknown> {
-  return post(`/api/auth/${kind}/change-password`, {
+  const result = await post(`/api/auth/${kind}/change-password`, {
     currentPassword,
     newPassword,
-    revokeOtherSessions: false,
+    revokeOtherSessions: true,
   });
+  notifyCacheReset();
+  return result;
 }
 
 export function loginPath(kind: AuthKind): string {

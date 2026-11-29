@@ -60,7 +60,7 @@ pnpm start:dev      # http://localhost:3100
 | `MAX_UPLOAD_MB` | `20` | 单文件上限 |
 | `SEED_ADMIN_EMAIL` | `admin@local.test` | 初始化管理员邮箱 |
 | `SEED_ADMIN_USERNAME` | `admin` | 初始化管理员用户名 |
-| `SEED_ADMIN_PASSWORD` | `Admin12345` | 初始化管理员密码 |
+| `SEED_ADMIN_PASSWORD` | `Admin12345678` | 初始化管理员密码（至少 12 位） |
 | `TZ` | `Asia/Shanghai` | 时区 |
 
 环境变量由 `src/config/env.ts` 使用 Zod 校验，缺失或格式错误会拒绝启动。
@@ -106,9 +106,11 @@ pnpm db:studio     # 可视化查看
 ## 测试与检查
 
 ```bash
-pnpm lint     # oxlint --type-aware
-pnpm test     # vitest run（单元测试）
-pnpm build    # nest build
+pnpm lint      # oxlint --type-aware
+pnpm test      # 单元测试 + 数据库 E2E（需 PostgreSQL 与已应用迁移）
+pnpm test:unit # 仅单元测试
+pnpm test:e2e  # 仅数据库 E2E
+pnpm build     # nest build
 ```
 
-单元测试位于 `src/**/*.spec.ts`，覆盖编号工具、守卫与权限校验等。
+单元测试位于 `src/**/*.spec.ts`，覆盖编号工具、守卫、权限矩阵、报价与邮件重试等。`test/**/*.e2e-spec.ts` 覆盖健康检查、附件上传及双端改密后的完整采购主流程；E2E 使用独立随机管理员，不依赖或重置种子管理员密码。CI 同时运行 PostgreSQL 16、Mailpit、迁移、lint、全部测试、构建与孤儿数据检查。

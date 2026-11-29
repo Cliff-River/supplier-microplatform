@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,7 +10,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getSession, signOut } from "@/lib/auth";
+import { signOut } from "@/lib/auth";
+import { useAuthErrorRedirect, useSession } from "@/lib/use-session";
 import { Icon, type IconName } from "@/components/icons";
 
 interface NavItem {
@@ -51,6 +52,7 @@ function NavLinks({
           <Link
             key={item.href}
             href={item.href}
+            aria-current={active ? "page" : undefined}
             className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
               active
                 ? "bg-blue-50 font-medium text-blue-700"
@@ -97,10 +99,8 @@ export function InternalShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const { data: session, isLoading } = useQuery({
-    queryKey: ["internal-session"],
-    queryFn: () => getSession("internal"),
-  });
+  const { data: session, isLoading } = useSession("internal");
+  useAuthErrorRedirect("internal");
 
   useEffect(() => {
     if (isLoading) return;
@@ -125,9 +125,12 @@ export function InternalShell({ children }: { children: ReactNode }) {
   const isAdmin = user?.role === "ADMIN";
 
   async function handleLogout() {
-    await signOut("internal");
-    queryClient.clear();
-    router.replace("/login");
+    try {
+      await signOut("internal");
+    } finally {
+      queryClient.clear();
+      router.replace("/login");
+    }
   }
 
   const sidebar = (
@@ -157,6 +160,12 @@ export function InternalShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-slate-50">
+      <a
+        href="#main"
+        className="fixed top-3 left-4 z-100 -translate-y-24 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-transform focus:translate-y-0"
+      >
+        跳转到主要内容
+      </a>
       <Suspense fallback={null}>
         <PathnameChangeListener onPathnameChange={handlePathnameChange} />
       </Suspense>
@@ -241,7 +250,11 @@ export function InternalShell({ children }: { children: ReactNode }) {
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8"
+        >
           {children}
         </main>
       </div>

@@ -1,8 +1,8 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   StatusChip,
@@ -16,7 +16,8 @@ import {
   secondaryButtonClass,
   smallButtonClass,
 } from "@/components/ui/form";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
+import { apiList, errorMessage } from "@/lib/api-client";
+import { pageFromParams, useUrlParams } from "@/lib/use-url-params";
 
 interface SupplierRow {
   id: string;
@@ -33,17 +34,15 @@ interface SupplierRow {
   orderCount: number;
 }
 
-const emptyFilters = {
-  keyword: "",
-  status: "",
-  visibilityScope: "",
-  ratingMin: "",
-};
-
-export default function SuppliersPage() {
-  const queryClient = useQueryClient();
-  const [filters, setFilters] = useState(emptyFilters);
-  const [page, setPage] = useState(1);
+function SuppliersContent() {
+  const { searchParams, updateParams } = useUrlParams();
+  const filters = {
+    keyword: searchParams.get("keyword") ?? "",
+    status: searchParams.get("status") ?? "",
+    visibilityScope: searchParams.get("visibilityScope") ?? "",
+    ratingMin: searchParams.get("ratingMin") ?? "",
+  };
+  const page = pageFromParams(searchParams);
 
   const listQuery = useQuery({
     queryKey: ["suppliers", filters, page],
@@ -55,14 +54,12 @@ export default function SuppliersPage() {
         params.set("visibilityScope", filters.visibilityScope);
       }
       if (filters.ratingMin) params.set("ratingMin", filters.ratingMin);
-      return apiFetch<ListResult<SupplierRow>>(`/suppliers?${params}`);
+      return apiList<SupplierRow>(`/suppliers?${params}`);
     },
   });
 
   const rows = listQuery.data?.items ?? [];
-  const meta = listQuery.data?.meta as
-    | { page: number; pageSize: number; total: number }
-    | undefined;
+  const meta = listQuery.data?.meta;
   const totalPages = meta ? Math.max(1, Math.ceil(meta.total / meta.pageSize)) : 1;
 
   return (
@@ -89,7 +86,7 @@ export default function SuppliersPage() {
               placeholder="名称 / 编码"
               value={filters.keyword}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, keyword: event.target.value }))
+                updateParams({ keyword: event.target.value, page: null })
               }
             />
           </div>
@@ -102,7 +99,7 @@ export default function SuppliersPage() {
               className={`${inputClass} mt-1`}
               value={filters.status}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, status: event.target.value }))
+                updateParams({ status: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -119,10 +116,7 @@ export default function SuppliersPage() {
               className={`${inputClass} mt-1`}
               value={filters.visibilityScope}
               onChange={(event) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  visibilityScope: event.target.value,
-                }))
+                updateParams({ visibilityScope: event.target.value, page: null })
               }
             >
               <option value="">全部</option>
@@ -139,7 +133,7 @@ export default function SuppliersPage() {
               className={`${inputClass} mt-1`}
               value={filters.ratingMin}
               onChange={(event) =>
-                setFilters((prev) => ({ ...prev, ratingMin: event.target.value }))
+                updateParams({ ratingMin: event.target.value, page: null })
               }
             >
               <option value="">不限</option>
@@ -151,21 +145,16 @@ export default function SuppliersPage() {
           <div className="flex items-end gap-2">
             <button
               type="button"
-              className={primaryButtonClass}
-              onClick={() => {
-                setPage(1);
-                queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-              }}
-            >
-              筛选
-            </button>
-            <button
-              type="button"
               className={secondaryButtonClass}
-              onClick={() => {
-                setFilters(emptyFilters);
-                setPage(1);
-              }}
+              onClick={() =>
+                updateParams({
+                  keyword: null,
+                  status: null,
+                  visibilityScope: null,
+                  ratingMin: null,
+                  page: null,
+                })
+              }
             >
               重置
             </button>
@@ -212,17 +201,20 @@ export default function SuppliersPage() {
                     const visibility = visibilityMeta[row.visibilityScope];
                     return (
                       <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3">
+                        <td className="max-w-64 px-4 py-3">
                           <Link
                             href={`/suppliers/${row.id}`}
-                            className="font-medium text-slate-800 hover:text-blue-600"
+                            className="block truncate font-medium text-slate-800 hover:text-blue-600"
+                            title={row.name}
                           >
                             {row.name}
                           </Link>
-                          <p className="text-xs text-slate-400">{row.code}</p>
+                          <p className="truncate text-xs text-slate-400">{row.code}</p>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {row.category ?? "-"}
+                        <td className="max-w-48 px-4 py-3 text-slate-600">
+                          <p className="truncate" title={row.category ?? undefined}>
+                            {row.category ?? "-"}
+                          </p>
                         </td>
                         <td className="px-4 py-3">
                           <span className="tabular-nums">
@@ -270,14 +262,21 @@ export default function SuppliersPage() {
                     href={`/suppliers/${row.id}`}
                     className="block space-y-2 px-4 py-4"
                   >
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-slate-900">{row.name}</p>
-                      <StatusChip tone={status.tone}>{status.label}</StatusChip>
+                    <div className="flex items-center justify-between gap-3">
+                      <p
+                        className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900"
+                        title={row.name}
+                      >
+                        {row.name}
+                      </p>
+                      <span className="shrink-0">
+                        <StatusChip tone={status.tone}>{status.label}</StatusChip>
+                      </span>
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="truncate text-xs text-slate-500">
                       {row.code} · {row.category ?? "未分类"}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs tabular-nums text-slate-500">
                       评级 {Number(row.ratingAvg).toFixed(1)} · 账号 {row.accountCount} ·
                       询价 {row.openInquiryCount} · 订单 {row.orderCount}
                     </p>
@@ -298,7 +297,7 @@ export default function SuppliersPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page <= 1}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                onClick={() => updateParams({ page: Math.max(1, page - 1) })}
               >
                 上一页
               </button>
@@ -306,7 +305,7 @@ export default function SuppliersPage() {
                 type="button"
                 className={smallButtonClass}
                 disabled={page >= totalPages}
-                onClick={() => setPage((prev) => prev + 1)}
+                onClick={() => updateParams({ page: page + 1 })}
               >
                 下一页
               </button>
@@ -315,5 +314,13 @@ export default function SuppliersPage() {
         ) : null}
       </section>
     </div>
+  );
+}
+
+export default function SuppliersPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-400">加载中…</p>}>
+      <SuppliersContent />
+    </Suspense>
   );
 }

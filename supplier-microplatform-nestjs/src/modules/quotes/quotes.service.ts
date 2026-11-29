@@ -6,10 +6,45 @@ import { AppException } from '../../common/errors/app.exception.js';
 import type { SupplierAuthUser } from '../../common/types/auth-user.js';
 import { formatShanghaiDateTime } from '../../common/utils/codes.js';
 import { MailService } from '../../mail/mail.service.js';
-import { renderQuoteSubmitted } from '../../mail/mail-templates.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StorageService } from '../../storage/storage.service.js';
+import { Prisma } from '../../generated/prisma/client.js';
+
+const CALCULATION_RULE_VERSION = 1;
+const MAX_MONEY = new Prisma.Decimal('99999999999999.99');
+const SUPPORTED_CURRENCIES = new Set([
+  'CNY',
+  'USD',
+  'EUR',
+  'JPY',
+  'GBP',
+  'HKD',
+  'TWD',
+  'AUD',
+  'CAD',
+  'NZD',
+  'SGD',
+  'CHF',
+  'KRW',
+]);
+
+function assertValidMoney(value: Prisma.Decimal, label: string): void {
+  if (!value.isFinite() || value.lt(0)) {
+    throw AppException.validation(`${label}必须是非负有限数值`);
+  }
+  if (value.gt(MAX_MONEY)) {
+    throw AppException.validation(`${label}超出允许金额范围`);
+  }
+}
+
+function normalizeCurrency(value: string): string {
+  const currency = value.trim().toUpperCase();
+  if (!SUPPORTED_CURRENCIES.has(currency)) {
+    throw AppException.validation('不支持的币种');
+  }
+  return currency;
+}
 
 export interface SubmitQuoteInput {
   unitPrice: number;
@@ -19,6 +54,7 @@ export interface SubmitQuoteInput {
   validUntil?: Date | null;
   note?: string | null;
   attachmentIds?: string[];
+  expectedVersion?: number;
 }
 
 @Injectable()
@@ -215,50 +251,104 @@ export class QuotesService {
       throw AppException.forbidden('您未被邀请参与该询价');
     }
 
-    const quantity = Number(inquiry.quantity);
-    const totalPrice =
-      input.totalPrice ?? Number((input.unitPrice * quantity).toFixed(2));
+    const quantity = new Prisma.Decimal(inquiry.quantity);
+    const unitPrice = new Prisma.Decimal(input.unitPrice);
+    assertValidMoney(unitPrice, '单价');
+    if (unitPrice.decimalPlaces() > 2) {
+      throw AppException.validation('单价最多保留两位小数');
+    }
+    const totalPrice = quantity
+      .mul(unitPrice)
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    assertValidMoney(totalPrice, '总价');
+    if (input.totalPrice !== undefined) {
+      const providedTotalPrice = new Prisma.Decimal(input.totalPrice);
+      assertValidMoney(providedTotalPrice, '总价');
+      if (!providedTotalPrice.eq(totalPrice)) {
+        throw AppException.validation('总价与单价和数量的计算结果不一致');
+      }
+    }
 
-    const existing = await this.prisma.quote.findUnique({
-      where: {
-        inquiryId_supplierId: { inquiryId, supplierId: user.supplierId },
-      },
-    });
-
-    const quote = existing
-      ? await this.prisma.quote.update({
-          where: { id: existing.id },
-          data: {
-            unitPrice: input.unitPrice,
-            totalPrice,
-            currency: input.currency ?? existing.currency,
-            deliveryDays: input.deliveryDays ?? null,
-            validUntil: input.validUntil ?? null,
-            note: input.note ?? null,
-            version: existing.version + 1,
-            submittedAt: new Date(),
-          },
-        })
-      : await this.prisma.quote.create({
-          data: {
-            inquiryId,
-            supplierId: user.supplierId,
-            unitPrice: input.unitPrice,
-            totalPrice,
-            currency: input.currency ?? 'CNY',
-            deliveryDays: input.deliveryDays ?? null,
-            validUntil: input.validUntil ?? null,
-            note: input.note ?? null,
-            version: 1,
+    const quote = await this.prisma
+      .$transaction(async (tx) => {
+        const existing = await tx.quote.findUnique({
+          where: {
+            inquiryId_supplierId: { inquiryId, supplierId: user.supplierId },
           },
         });
+        const currency = normalizeCurrency(
+          input.currency ??
+            (typeof existing?.currency === 'string' ? existing.currency : 'CNY'),
+        );
+        let saved: { id: string; version: number };
+        if (existing) {
+          const existingId = String(existing.id);
+          const currentVersion = Number(existing.version);
+          const expectedVersion = input.expectedVersion ?? currentVersion;
+          const updated = await tx.quote.updateMany({
+            where: { id: existingId, version: expectedVersion },
+            data: {
+              unitPrice,
+              totalPrice,
+              quantitySnapshot: quantity,
+              unitSnapshot: inquiry.unit,
+              calculationRuleVersion: CALCULATION_RULE_VERSION,
+              currency,
+              deliveryDays: input.deliveryDays ?? null,
+              validUntil: input.validUntil ?? null,
+              note: input.note ?? null,
+              version: { increment: 1 },
+              submittedAt: new Date(),
+            },
+          });
+          if (updated.count !== 1) {
+            throw AppException.invalidState('报价已被其他请求更新，请刷新后重试');
+          }
+          saved = { id: existingId, version: currentVersion + 1 };
+        } else {
+          const created = await tx.quote.create({
+            data: {
+              inquiryId,
+              supplierId: user.supplierId,
+              unitPrice,
+              totalPrice,
+              quantitySnapshot: quantity,
+              unitSnapshot: inquiry.unit,
+              calculationRuleVersion: CALCULATION_RULE_VERSION,
+              currency,
+              deliveryDays: input.deliveryDays ?? null,
+              validUntil: input.validUntil ?? null,
+              note: input.note ?? null,
+              version: 1,
+            },
+            select: { id: true, version: true },
+          });
+          saved = created;
+        }
 
-    if (input.attachmentIds?.length) {
-      await this.storage.bind(input.attachmentIds, 'QUOTE', quote.id, 'QUOTE_FILE', {
-        type: 'SUPPLIER',
-        id: user.id,
+        if (input.attachmentIds?.length) {
+          await this.storage.bind(
+            input.attachmentIds,
+            'QUOTE',
+            saved.id,
+            'QUOTE_FILE',
+            { type: 'SUPPLIER', id: user.id },
+            tx,
+          );
+        }
+        return tx.quote.findUniqueOrThrow({ where: { id: saved.id } });
+      })
+      .catch((error: unknown) => {
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          (error as { code?: string }).code === 'P2002'
+        ) {
+          throw AppException.invalidState('报价已提交，请刷新后重试');
+        }
+        throw error;
       });
-    }
 
     await this.audit.record({
       action: 'quote.submitted',
@@ -312,9 +402,10 @@ export class QuotesService {
       }),
     ]);
 
-    const rendered = renderQuoteSubmitted(
-      { appName: platform.name, appUrl: platform.url },
-      {
+    await this.mail.send({
+      templateKey: 'quote.submitted',
+      to: recipients,
+      params: {
         projectName: inquiry.project.name,
         inquiryTitle: inquiry.title,
         supplierName: quote.supplier.name,
@@ -332,21 +423,9 @@ export class QuotesService {
         contactPhone: inquiry.project.contactPhone ?? undefined,
         contactEmail: inquiry.project.contactEmail,
       },
-    );
-
-    await this.mail.send({
-      templateKey: 'quote.submitted',
-      to: recipients,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
       relatedType: 'quote',
       relatedId: quoteId,
-      attachments: attachments.map((file) => ({
-        filename: file.fileName,
-        path: this.storage.absolutePath(file.storageKey),
-        contentType: file.mimeType,
-      })),
+      attachmentIds: attachments.map((file) => file.id),
     });
   }
 }

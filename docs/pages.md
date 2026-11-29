@@ -30,15 +30,18 @@ app/
 
 components/
 ├── layout/                    # InternalShell、SupplierShell
-├── ui/                        # PageHeader、Modal、StatusChip、form
-├── auth/                      # 登录/找回/重置/改密表单
+├── ui/                        # PageHeader、Modal、ConfirmDialog、StatusChip、form
+├── auth/                      # 登录/找回/重置/改密表单与统一字段组件
 ├── attachments/               # 附件上传与下载
 ├── suppliers/                 # 供应商表单
 └── admin/                     # 用户表单弹窗
 
 lib/
-├── api-client.ts              # 统一请求与错误处理
-├── auth.ts                    # Better Auth 客户端封装
+├── api-client.ts              # apiFetch/apiList、包络类型、15 秒超时与取消
+├── auth.ts                    # Better Auth 客户端封装、认证缓存清理
+├── use-session.ts             # 会话 Query 去重与统一认证错误跳转
+├── use-url-params.ts          # 筛选、分页、标签的 URL 状态
+├── upload.ts                  # 受限并发与 allSettled 上传调度
 ├── download.ts                # 签名下载
 └── format.ts                  # 金额/日期/数字格式化
 ```
@@ -131,12 +134,24 @@ lib/
 ### 4.3 附件
 
 - 所有上传先调用 `POST /api/files`，提交业务时携带附件 ID。
-- 下载先请求 `POST /api/files/:id/access-token`，再使用签名 URL 下载（`lib/download.ts`）。
+- 多文件最多 3 个并发，使用 `allSettled` 保证单文件失败不中断其他文件；逐文件展示上传中、失败原因与独立重试，批次完成后一次 `onChange`。
+- 文件输入、重试、移除与下载均有可访问名称和状态播报；上传期间防止重复选择或重试。
+- 下载先请求 `POST /api/files/:id/access-token`，再使用签名 URL 下载（`lib/download.ts`）。供应商可下载受邀询价附件及本企业订单的合同、验收与发票附件。
+
+### 4.4 URL 视图状态
+
+- 项目、供应商、内部用户、邮件日志的筛选与分页，以及系统设置、项目详情、供应商详情的标签页写入 query params。
+- URL 是视图状态来源：刷新与分享链接可复现视图，浏览器前进/后退可恢复筛选、页码与标签。
+- 列表统一通过 `apiList` 读取类型化 `meta`；视图切换使用 `router.replace` 或提交式 `router.push` 且保留滚动位置。
 
 ## 5. 全局体验规范
 
 - HeroUI v3 复合组件 + Tailwind 工具类；页面背景 `zinc-50`，卡片 `rounded-2xl` 白底细边框。
+- `apiFetch` 默认 15 秒超时并支持外部 `AbortSignal`；TanStack Query 仅对 5xx 最多重试 2 次，`gcTime=5min`，会话通过 `useSession(kind)` 去重。401 与强制改密由 shell 统一处理，改密/登出清空查询缓存。
+- Providers 仅挂载于内部端和供应商 portal 布局，认证路由不加载 React Query；包体测量口径与结果见[包体基线](./bundle-analysis.md)。
 - 金额与数量使用 `tabular-nums`；日期按 `Asia/Shanghai` 展示。
 - 加载、空、错误、无权限四种状态均有明确展示。
-- 表单使用 `react-hook-form` + `zod` 校验；提交按钮防重；危险操作二次确认。
-- 响应式：375px、768px、1440px 三档布局；表格在窄屏允许横向滚动，页面主体不出现横向滚动。
+- 表单使用 `react-hook-form` + `zod` 校验；认证字段使用 HeroUI `TextField/Label/Description/FieldError`。字段错误通过 `aria-describedby` / `aria-invalid` 关联，异步错误使用 `role=alert`，提交失败聚焦首错。
+- 统一 Modal 支持焦点陷阱、初始/还原焦点、标题/描述读屏关联、背景 `inert`、body 滚动锁、Esc/遮罩关闭与 `overscroll-contain`；销毁性操作统一使用 `ConfirmDialog`，确认期间禁止重复提交。
+- 全站提供跳过导航链接、当前导航 `aria-current` 与高对比 `focus-visible`；`prefers-reduced-motion` 下关闭非必要动画，根 metadata 声明 `theme-color` 与 light color scheme。
+- 响应式：375px、768px、1440px 三档布局；表格在窄屏允许横向滚动，页面主体不出现横向滚动；长名称与文件名使用 `min-w-0` + `truncate`。

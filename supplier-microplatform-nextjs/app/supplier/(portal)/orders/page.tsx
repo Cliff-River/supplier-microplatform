@@ -9,7 +9,7 @@ import {
   contractStatusMeta,
   orderStatusMeta,
 } from "@/components/ui/status-chip";
-import { apiFetch, errorMessage, type ListResult } from "@/lib/api-client";
+import { apiList, errorMessage } from "@/lib/api-client";
 import { formatDateTime, formatMoney } from "@/lib/format";
 
 interface SupplierOrderRow {
@@ -30,7 +30,7 @@ interface SupplierOrderRow {
 export default function SupplierOrdersPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["supplier-orders"],
-    queryFn: () => apiFetch<ListResult<SupplierOrderRow>>("/supplier/orders"),
+    queryFn: () => apiList<SupplierOrderRow>("/supplier/orders"),
   });
 
   const rows = data?.items ?? [];
@@ -72,7 +72,10 @@ export default function SupplierOrdersPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p
+                        className="max-w-full truncate text-sm font-semibold text-slate-900"
+                        title={order.project.name}
+                      >
                         {order.project.name}
                       </p>
                       {orderMeta ? (
@@ -81,7 +84,7 @@ export default function SupplierOrdersPage() {
                         </StatusChip>
                       ) : null}
                     </div>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 truncate text-xs text-slate-400">
                       {order.orderNo} · {order.inquiry.title} · 下单{" "}
                       {formatDateTime(order.createdAt)}
                     </p>
@@ -98,7 +101,7 @@ export default function SupplierOrdersPage() {
                       ) : (
                         <span>验收单未上传</span>
                       )}
-                      <span>发票 {order.invoiceCount} 张</span>
+                      <span className="tabular-nums">发票 {order.invoiceCount} 张</span>
                     </div>
                   </div>
                   <div className="flex flex-col items-start gap-2 sm:items-end">

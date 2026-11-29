@@ -9,7 +9,8 @@
 | [data-model.md](./data-model.md) | 数据表、枚举、关系与一致性规则、迁移与种子 |
 | [api.md](./api.md) | 接口清单、通用规范、响应包络、错误码、文件访问 |
 | [pages.md](./pages.md) | 前端信息架构、页面清单、路由守卫与跳转规则 |
-| [adr/](./adr/) | 架构决策记录，每条决策独立成文件（ADR-001 ~ ADR-013） |
+| [bundle-analysis.md](./bundle-analysis.md) | Next Analyze 包体基线、Providers 优化与测量口径 |
+| [adr/](./adr/) | 架构决策记录，每条决策独立成文件（ADR-001 ~ ADR-022） |
 
 ## 阅读顺序
 
