@@ -4,9 +4,9 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1),
-  PORT: z.coerce.number().int().positive().default(3100),
+  PORT: z.coerce.number().int().positive().default(8100),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
-  APP_URL: z.url().default('http://localhost:3000'),
+  APP_URL: z.url().default('http://localhost:3100'),
   INTERNAL_AUTH_SECRET: z.string().min(32),
   SUPPLIER_AUTH_SECRET: z.string().min(32),
   FILE_SIGNING_SECRET: z.string().min(32).optional(),

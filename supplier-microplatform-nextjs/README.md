@@ -2,8 +2,8 @@
 
 Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind CSS 4，提供内部端与供应商端全部页面。
 
-- 默认地址：http://localhost:3000
-- 接口代理：`/api/:path*` → NestJS `http://localhost:3100`
+- 默认地址：http://localhost:3100
+- 接口代理：`/api/:path*` → NestJS `http://localhost:8100`
 - 完整页面说明：[../docs/pages.md](../docs/pages.md)
 - 架构与权限：[../docs/architecture.md](../docs/architecture.md)
 
@@ -13,15 +13,15 @@ Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind CSS 4，提供内部端�
 
 ```bash
 pnpm install
-pnpm dev        # http://localhost:3000
+pnpm dev        # http://localhost:3100
 ```
 
 入口：
 
 | 端 | 地址 |
 | --- | --- |
-| 内部端 | http://localhost:3000/login |
-| 供应商端 | http://localhost:3000/supplier/login |
+| 内部端 | http://localhost:3100/login |
+| 供应商端 | http://localhost:3100/supplier/login |
 
 ## 页面路由
 
@@ -101,7 +101,7 @@ lib/
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `API_PROXY_TARGET` | `http://localhost:3100` | Next rewrite 的后端目标（仅服务端使用） |
+| `API_PROXY_TARGET` | `http://localhost:8100` | Next rewrite 的后端目标（仅服务端使用） |
 
 如需自定义，在项目根创建 `.env.local`。
 
@@ -110,7 +110,7 @@ lib/
 `next.config.ts`：
 
 ```ts
-const apiTarget = process.env.API_PROXY_TARGET ?? "http://localhost:3100";
+const apiTarget = process.env.API_PROXY_TARGET ?? "http://localhost:8100";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -121,7 +121,7 @@ const nextConfig: NextConfig = {
 };
 ```
 
-浏览器只访问 3000，Cookie 同源，无需 CORS。
+浏览器只访问 3100，Cookie 同源，无需 CORS。
 
 ## 路由与状态约定
 

@@ -11,9 +11,9 @@
 
 ```mermaid
 flowchart LR
-    IU["内部用户"] --> FE["Next.js 16 前端 :3000"]
+    IU["内部用户"] --> FE["Next.js 16 前端 :3100"]
     SU["供应商"] --> FE
-    FE -- "/api/* rewrite" --> BE["NestJS 12 API :3100"]
+    FE -- "/api/* rewrite" --> BE["NestJS 12 API :8100"]
     BE --> AUTH["Better Auth<br/>internal / supplier"]
     BE --> DB[("PostgreSQL 16 :5433")]
     BE --> FS[("storage/uploads")]
@@ -74,7 +74,7 @@ cp .env.example .env       # 按需修改密钥
 pnpm install
 pnpm db:deploy             # 或 pnpm db:migrate
 pnpm db:seed               # 初始化管理员与基础设置
-pnpm start:dev             # http://localhost:3100
+pnpm start:dev             # http://localhost:8100
 ```
 
 默认管理员：`admin` / `Admin12345678`（可用 `SEED_ADMIN_*` 覆盖，密码至少 12 位）。
@@ -84,10 +84,10 @@ pnpm start:dev             # http://localhost:3100
 ```bash
 cd supplier-microplatform-nextjs
 pnpm install
-pnpm dev                   # http://localhost:3000
+pnpm dev                   # http://localhost:3100
 ```
 
-打开 http://localhost:3000 后：
+打开 http://localhost:3100 后：
 
 - 内部端：`/login`
 - 供应商端：`/supplier/login`（供应商账号由内部用户创建，初始密码在邮件或创建结果中）
@@ -119,7 +119,7 @@ pnpm build
 **端口被占用**
 
 - PostgreSQL 默认映射到 `5433`（避免与本机 5432 冲突）。如需修改，同步更新后端 `.env` 的 `DATABASE_URL`。
-- 前端 3000、后端 3100 被占用时，分别修改启动端口与前端 `API_PROXY_TARGET`。
+- 前端 3100、后端 8100 被占用时，用 `make dev FRONTEND_PORT=… BACKEND_PORT=…` 覆盖，并同步前端 `API_PROXY_TARGET`；直接 `pnpm dev` 时可用 `--port` 指定前端端口。
 
 **数据库结构与 Prisma Schema 不一致**
 

@@ -8,16 +8,16 @@
 
 | 子项目 | 技术 | 职责 | 端口 |
 | --- | --- | --- | --- |
-| `supplier-microplatform-nextjs` | Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind 4 | 内部端与供应商端全部页面、同源代理 | 3000 |
-| `supplier-microplatform-nestjs` | NestJS 12（ESM）+ Prisma 7 + Better Auth 1.7 | REST API、鉴权、业务规则、邮件、文件 | 3100 |
+| `supplier-microplatform-nextjs` | Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind 4 | 内部端与供应商端全部页面、同源代理 | 3100 |
+| `supplier-microplatform-nestjs` | NestJS 12（ESM）+ Prisma 7 + Better Auth 1.7 | REST API、鉴权、业务规则、邮件、文件 | 8100 |
 | PostgreSQL 16 | Docker Compose | 业务数据与会话 | 5433 |
 | Mailpit | Docker Compose | 本地邮件收件箱 | 1025 / 8025 |
 
 ```mermaid
 flowchart LR
-    IU["内部用户"] --> FE["Next.js 前端 :3000"]
+    IU["内部用户"] --> FE["Next.js 前端 :3100"]
     SU["供应商"] --> FE
-    FE -- "/api/* rewrite" --> BE["NestJS API :3100"]
+    FE -- "/api/* rewrite" --> BE["NestJS API :8100"]
     BE --> AUTH["Better Auth<br/>internal / supplier"]
     BE --> DB[("PostgreSQL :5433")]
     BE --> FS[("storage/uploads")]
@@ -26,8 +26,8 @@ flowchart LR
 
 ## 2. 请求链路
 
-1. 浏览器只访问 `http://localhost:3000`。
-2. `next.config.ts` 将 `/api/:path*` 重写到 `API_PROXY_TARGET`（默认 `http://localhost:3100/api/:path*`）。
+1. 浏览器只访问 `http://localhost:3100`。
+2. `next.config.ts` 将 `/api/:path*` 重写到 `API_PROXY_TARGET`（默认 `http://localhost:8100/api/:path*`）。
 3. 浏览器与 Nest 同源，Better Auth 的 HttpOnly Cookie 直接生效，无需开发期 CORS。
 4. 页面壳与布局使用 Server Component；登录态数据由 Client Component + TanStack Query 通过 `lib/api-client.ts` 获取。
 5. 所有业务接口默认要求会话。公开接口仅登录、找回密码、重置密码；`/api/health` 用于健康检查。

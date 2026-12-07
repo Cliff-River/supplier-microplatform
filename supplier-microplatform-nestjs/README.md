@@ -2,7 +2,7 @@
 
 NestJS 12（ESM）API 服务，提供 Better Auth 双实例认证、业务 REST 接口、邮件通知、本地附件存储与审计日志。
 
-- 全局前缀：`/api`，默认端口 `3100`
+- 全局前缀：`/api`，默认端口 `8100`
 - 数据库：PostgreSQL 16（本地 `127.0.0.1:5433`）
 - 完整接口清单：[../docs/api.md](../docs/api.md)
 - 架构与状态机：[../docs/architecture.md](../docs/architecture.md)
@@ -16,10 +16,10 @@ pnpm install
 pnpm db:generate
 pnpm db:deploy      # 生产/CI；开发创建新迁移用 pnpm db:migrate
 pnpm db:seed
-pnpm start:dev      # http://localhost:3100
+pnpm start:dev      # http://localhost:8100
 ```
 
-健康检查：`GET http://localhost:3100/api/health`
+健康检查：`GET http://localhost:8100/api/health`
 
 ## 模块说明
 
@@ -46,8 +46,8 @@ pnpm start:dev      # http://localhost:3100
 | --- | --- | --- |
 | `NODE_ENV` | `development` | `development` / `test` / `production` |
 | `DATABASE_URL` | `postgresql://postgres:prisma@localhost:5433/supplier_microplatform` | 数据库连接 |
-| `PORT` | `3100` | 服务端口 |
-| `APP_URL` | `http://localhost:3000` | 前端地址，用于邮件链接 |
+| `PORT` | `8100` | 服务端口 |
+| `APP_URL` | `http://localhost:3100` | 前端地址，用于邮件链接 |
 | `INTERNAL_AUTH_SECRET` | 32+ 随机字符 | 内部 Better Auth 密钥 |
 | `SUPPLIER_AUTH_SECRET` | 32+ 随机字符 | 供应商 Better Auth 密钥 |
 | `FILE_SIGNING_SECRET` | 32+ 随机字符 | 附件下载签名密钥 |

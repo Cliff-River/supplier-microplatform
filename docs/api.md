@@ -1,7 +1,7 @@
 # API 说明
 
 > 对应需求：[API 设计](./spec-v1.6.md#6-api-设计)。
-> 基础路径：`/api`；开发环境前端通过 Next rewrite 同源代理到 `http://localhost:3100`。
+> 基础路径：`/api`；开发环境前端通过 Next rewrite 同源代理到 `http://localhost:8100`。
 
 ## 1. 通用规范
 
@@ -187,13 +187,13 @@
 
 ```bash
 # 健康检查
-curl -i http://localhost:3100/api/health
+curl -i http://localhost:8100/api/health
 
 # 通过前端代理访问
-curl -i http://localhost:3000/api/health
+curl -i http://localhost:3100/api/health
 
 # 登录后携带 Cookie 调用（示例）
 curl -i -c /tmp/cookies.txt -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"Admin12345678"}' \
-  http://localhost:3000/api/auth/internal/sign-in/username
+  http://localhost:3100/api/auth/internal/sign-in/username
 ```

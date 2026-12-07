@@ -69,8 +69,8 @@ endif
 BACKEND_DIR  ?= supplier-microplatform-nestjs
 FRONTEND_DIR ?= supplier-microplatform-nextjs
 
-BACKEND_PORT  ?= 3100
-FRONTEND_PORT ?= 3000
+BACKEND_PORT  ?= 8100
+FRONTEND_PORT ?= 3100
 APP_URL       ?= http://localhost:$(FRONTEND_PORT)
 API_PROXY_TARGET ?= http://localhost:$(BACKEND_PORT)
 
@@ -149,8 +149,8 @@ help:
 	@echo '  make distclean            clean and remove both node_modules directories'
 	@echo ''
 	@echo 'Overridable variables:'
-	@echo '  make dev BACKEND_PORT=3101 FRONTEND_PORT=3001'
-	@echo '  make start API_PROXY_TARGET=http://127.0.0.1:3101'
+	@echo '  make dev BACKEND_PORT=8101 FRONTEND_PORT=3101'
+	@echo '  make start API_PROXY_TARGET=http://127.0.0.1:8101'
 	@echo ''
 	@echo 'Shell:'
 	@echo '  SHELL_FLAVOR=auto|pwsh|bash (default: pwsh on Windows, bash elsewhere)'

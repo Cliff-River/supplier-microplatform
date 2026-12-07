@@ -7,8 +7,8 @@ description: 供应商微平台的开发速查：运行命令、双账号认证�
 
 ## 仓库结构
 
-- `supplier-microplatform-nestjs/`：NestJS 12 ESM + Prisma 7 + Better Auth 1.7，端口 3100，前缀 `/api`。
-- `supplier-microplatform-nextjs/`：Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind 4，端口 3000，`/api/*` 代理到后端。
+- `supplier-microplatform-nestjs/`：NestJS 12 ESM + Prisma 7 + Better Auth 1.7，端口 8100，前缀 `/api`。
+- `supplier-microplatform-nextjs/`：Next.js 16 App Router + React 19 + HeroUI v3 + Tailwind 4，端口 3100，`/api/*` 代理到后端。
 - `docs/`：架构、数据模型、API、页面、ADR；`requirements.md` 是需求与验收的单一事实来源。
 
 ## 本地启动
