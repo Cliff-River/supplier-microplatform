@@ -36,6 +36,7 @@ export function AuthField({
   return (
     <TextField
       fullWidth
+      aria-label={label}
       isInvalid={Boolean(error)}
       isRequired={required}
       value={value}
